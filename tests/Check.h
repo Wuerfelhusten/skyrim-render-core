@@ -21,3 +21,19 @@ inline void Require(bool a_ok, std::string_view a_name)
 		std::exit(1);
 	}
 }
+
+// What main() returns.
+[[nodiscard]] inline int Finish(std::string_view a_name)
+{
+	if (!failures) {
+		std::cout << a_name << " cases passed\n";
+	}
+	return failures != 0;
+}
+
+// The same for a test that can't run on this machine; ctest shows it as skipped.
+[[nodiscard]] inline int Skip(std::string_view a_why)
+{
+	std::cout << "SKIPPED: " << a_why << '\n';
+	return 77;
+}

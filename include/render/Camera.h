@@ -23,7 +23,7 @@ namespace render
 		kOrthographic,
 	};
 
-	// An orbit around the middle of the framed bounds. The defaults are FUCK's portraits.
+	// An orbit around the middle of the framed bounds. The defaults frame as FUCK's portraits do.
 	struct Camera
 	{
 		Projection        projection = Projection::kPerspective;
@@ -41,7 +41,8 @@ namespace render
 		DirectX::XMFLOAT3   eye{};
 	};
 
-	// FUCK's studio: a key light with fill, top and rim derived from it.
+	// FUCK's studio: a key light with fill, top and rim derived from it. The defaults are the even
+	// light of its DrawMeshes(); its portraits are lit by PortraitLight().
 	struct Light
 	{
 		DirectX::XMFLOAT3 direction{ 0.0f, 0.0f, 1.0f };  // towards the key light
@@ -57,4 +58,6 @@ namespace render
 	[[nodiscard]] View Frame(const Bounds& a_bounds, const Camera& a_camera, float a_aspect = 1.0f);
 	// The key light up and to one side of the camera.
 	[[nodiscard]] Light StudioLight(const Camera& a_camera);
+	// The same with the softer shade of FUCK's portraits. Goes with PORTRAIT_GRADE.
+	[[nodiscard]] Light PortraitLight(const Camera& a_camera);
 }

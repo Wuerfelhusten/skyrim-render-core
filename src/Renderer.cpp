@@ -4,6 +4,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <ranges>
 #include <vector>
@@ -18,7 +19,7 @@ namespace render
 		{
 			DirectX::XMFLOAT4X4 viewProj;
 			DirectX::XMFLOAT3   lightDir;
-			float               ambient = 0.36f;
+			float               ambient = 0.0f;
 			DirectX::XMFLOAT3   eyePos;
 			float               alpha = 1.0f;
 			DirectX::XMFLOAT3   tint{ 1.0f, 1.0f, 1.0f };
@@ -204,6 +205,11 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 		return Renderer(std::move(s));
 	}
 
+	namespace
+	{
+		[[nodiscard]] float Graded(float a_value, float a_min, float a_max) { return std::isfinite(a_value) ? std::clamp(a_value, a_min, a_max) : 1.0f; }
+	}
+
 	bool Renderer::Draw(ID3D11DeviceContext* a_context, const Scene& a_scene, Surface& a_surface) const
 	{
 		if (!a_context) {
@@ -221,9 +227,9 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 		base.fillScale = a_scene.light.fill;
 		base.topScale = a_scene.light.top;
 		base.rimScale = a_scene.light.rim;
-		base.exposure = a_scene.grade.exposure;
-		base.saturation = a_scene.grade.saturation;
-		base.contrast = a_scene.grade.contrast;
+		base.exposure = Graded(a_scene.grade.exposure, 0.25f, 4.0f);
+		base.saturation = Graded(a_scene.grade.saturation, 0.0f, 3.0f);
+		base.contrast = Graded(a_scene.grade.contrast, 0.25f, 3.0f);
 		base.rollOff = a_scene.grade.rollOff ? 1u : 0u;
 		base.backdropLift = a_scene.backdropLift;
 

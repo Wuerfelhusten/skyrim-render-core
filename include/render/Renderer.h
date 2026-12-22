@@ -32,7 +32,7 @@ namespace render
 		// a_supersample is 1 to 4 a side, lowered where the target would pass MAX_SIZE.
 		[[nodiscard]] static std::expected<Surface, std::string> Create(ID3D11Device* a_device, std::uint32_t a_width, std::uint32_t a_height,
 		                                                                std::uint32_t a_supersample = 2, Format a_format = Format::kRGBA8);
-		// With the size and channel order of a_texture, for CopyTo().
+		// With the size and channel order of a_texture, for CopyTo(). Fails if that would refuse it.
 		[[nodiscard]] static std::expected<Surface, std::string> CreateFor(ID3D11Texture2D* a_texture, std::uint32_t a_supersample = 2);
 
 		Surface(Surface&&) noexcept;
@@ -47,7 +47,8 @@ namespace render
 		[[nodiscard]] Format                    ColourFormat() const;
 
 		// Copies the finished picture on the GPU into a texture of the same device, size and
-		// channel order, e.g. one the game registered for Scaleform. False if it can't take it.
+		// channel order, e.g. one the game registered for Scaleform. False if it can't take it: it
+		// must be a single default-usage texture without mips, which would keep the old picture.
 		bool CopyTo(ID3D11DeviceContext* a_context, ID3D11Texture2D* a_destination) const;
 
 	private:
@@ -60,13 +61,16 @@ namespace render
 	};
 
 	// Applied to lit shapes after the light. The defaults change nothing but roll off highlights.
+	// Values past a range are clamped to it, and those that are not finite count as 1, as in FUCK.
 	struct Grade
 	{
-		float exposure = 1.0f;
-		float saturation = 1.0f;
-		float contrast = 1.0f;
-		bool  rollOff = true;  // off keeps colours exact and clips them, effect shells included
+		float exposure = 1.0f;    // 0.25 to 4
+		float saturation = 1.0f;  // 0 to 3
+		float contrast = 1.0f;    // 0.25 to 3
+		bool  rollOff = true;     // off keeps colours exact and clips them, effect shells included
 	};
+	// Of FUCK's portraits. Goes with PortraitLight().
+	inline constexpr Grade PORTRAIT_GRADE{ .exposure = 1.2f, .saturation = 1.1f };
 
 	struct Scene
 	{
@@ -102,7 +106,9 @@ namespace render
 		std::unique_ptr<State> state;
 	};
 
-	// Puts a context's pipeline state back as it was. For drawing in the middle of the game's frame.
+	// Puts back what Draw() changes in a context, and lifts a predicate meanwhile, which could skip
+	// the drawing. For drawing in the middle of the game's frame. Not kept: unordered access views
+	// of the output merger past slot 7, which only Direct3D 11.1 has.
 	class StateGuard
 	{
 	public:

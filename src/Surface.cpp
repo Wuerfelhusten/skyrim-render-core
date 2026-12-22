@@ -4,6 +4,15 @@
 
 namespace render
 {
+	namespace
+	{
+		// One plain texture: what a finished picture can be copied into and then be complete.
+		[[nodiscard]] bool TakesPicture(const D3D11_TEXTURE2D_DESC& a_desc)
+		{
+			return a_desc.MipLevels == 1 && a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.Usage == D3D11_USAGE_DEFAULT;
+		}
+	}
+
 	namespace detail
 	{
 		std::optional<Format> FromDXGI(DXGI_FORMAT a_format)
@@ -92,6 +101,9 @@ namespace render
 		if (!format) {
 			return std::unexpected("Surface: the texture is not 8-bit RGBA or BGRA");
 		}
+		if (!TakesPicture(desc)) {
+			return std::unexpected("Surface: the texture has mips, slices or samples, or is not of default usage");
+		}
 		detail::ComPtr<ID3D11Device> device;
 		a_texture->GetDevice(&device);
 		return Create(device.Get(), desc.Width, desc.Height, a_supersample, *format);
@@ -110,7 +122,7 @@ namespace render
 		}
 		D3D11_TEXTURE2D_DESC desc{};
 		a_destination->GetDesc(&desc);
-		if (desc.Width != state->width || desc.Height != state->height || desc.SampleDesc.Count != 1 || desc.Usage != D3D11_USAGE_DEFAULT ||
+		if (desc.Width != state->width || desc.Height != state->height || !TakesPicture(desc) ||
 		    detail::FromDXGI(desc.Format) != state->format || !detail::OnDevice(a_destination, state->picture.Get())) {
 			return false;
 		}

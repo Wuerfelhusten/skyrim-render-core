@@ -83,4 +83,11 @@ namespace render
 		XMStoreFloat3(&result.direction, XMVector3Normalize(ToEye(a_camera) + XMVectorSet(-0.45f * std::cos(yaw), 0.45f * std::sin(yaw), 0.6f, 0.0f)));
 		return result;
 	}
+
+	Light PortraitLight(const Camera& a_camera)
+	{
+		auto result = StudioLight(a_camera);
+		result.ambient = 0.48f;
+		return result;
+	}
 }

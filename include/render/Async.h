@@ -53,8 +53,11 @@ namespace render
 	class Submitter
 	{
 	public:
-		[[nodiscard]] Progress TrySubmit(ID3D11DeviceContext* a_immediate, const Recording& a_recording);
-		// kDone once the last recording has run on the GPU.
+		// kDone: submitted, not finished; ask Poll() or Readback::TryRead() for that. kBusy and
+		// kFailed: this recording was not run. a_flush starts the GPU at once: set it on a private
+		// device, which never presents and so would stay busy forever, but not on the game's.
+		[[nodiscard]] Progress TrySubmit(ID3D11DeviceContext* a_immediate, const Recording& a_recording, bool a_flush = false);
+		// kDone once the last recording has run on the GPU. Never flushes.
 		[[nodiscard]] Progress Poll(ID3D11DeviceContext* a_immediate);
 
 	private:
@@ -70,14 +73,15 @@ namespace render
 		std::vector<std::uint8_t> rgba;
 	};
 
-	// A picture on its way to the CPU.
+	// A picture on its way to the CPU. A default-constructed one refuses everything.
 	class Readback
 	{
 	public:
 		[[nodiscard]] static std::expected<Readback, std::string> Create(const Surface& a_surface);
 
-		// Queues the copy; may be recorded. The surface must match the one given to Create().
-		void Copy(ID3D11DeviceContext* a_context, const Surface& a_surface);
+		// Queues the copy; may be recorded. False, with nothing queued, unless the surface has the
+		// device, size and format of the one given to Create().
+		[[nodiscard]] bool Copy(ID3D11DeviceContext* a_context, const Surface& a_surface);
 		// Once the copy was submitted, on the immediate context. Never waits.
 		[[nodiscard]] Progress TryRead(ID3D11DeviceContext* a_immediate, Image& a_out);
 		// Waits for the GPU: for private devices and tools, not for the game's frame.

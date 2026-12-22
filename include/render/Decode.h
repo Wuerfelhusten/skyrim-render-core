@@ -32,7 +32,7 @@ namespace render
 		Material material;
 
 		bool          usedSource = false;       // drawn with the geometry source's positions
-		bool          texturesPending = false;  // a texture isn't loaded yet: capture again later for a complete picture
+		bool          texturesPending = false;  // a texture has a path but no view: not loaded yet, in which case capture again later, or missing
 		std::uint32_t droppedTriangles = 0;     // with an index past the vertices
 		std::uint32_t missingInfluences = 0;    // vertex weights on a bone that is missing, which the others make up for
 		std::uint32_t unposedVertices = 0;      // left without any bone, so placed by the shape's own transform

@@ -2,5 +2,8 @@
 /out/
 vcpkg_installed/
 .vs/
-CMakeUserPresets.json
 /.claude/
+
+# One machine's own settings
+CMakeUserPresets.json
+.sync-exclude.lst

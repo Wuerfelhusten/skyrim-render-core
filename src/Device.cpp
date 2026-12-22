@@ -4,6 +4,24 @@
 
 namespace render
 {
+	namespace
+	{
+		// From the system folder: a d3d11.dll in the game's (ENB, ReShade) would wrap this device too.
+		[[nodiscard]] PFN_D3D11_CREATE_DEVICE SystemCreateDevice()
+		{
+			static const auto create = []() -> PFN_D3D11_CREATE_DEVICE {
+				wchar_t    folder[MAX_PATH]{};
+				const auto length = GetSystemDirectoryW(folder, MAX_PATH);
+				if (!length || length >= MAX_PATH) {
+					return nullptr;
+				}
+				const auto library = LoadLibraryW((std::wstring(folder, length) + L"\\d3d11.dll").c_str());
+				return library ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(GetProcAddress(library, "D3D11CreateDevice")) : nullptr;
+			}();
+			return create ? create : &D3D11CreateDevice;
+		}
+	}
+
 	std::expected<PrivateDevice, std::string> PrivateDevice::Create(bool a_software, bool a_debug)
 	{
 		// Deferred contexts work on it as well, so it is not created single-threaded.
@@ -15,7 +33,7 @@ namespace render
 				continue;
 			}
 			PrivateDevice out;
-			result = D3D11CreateDevice(nullptr, type, nullptr, flags, &LEVEL, 1, D3D11_SDK_VERSION, out.device.Put(), nullptr, out.context.Put());
+			result = SystemCreateDevice()(nullptr, type, nullptr, flags, &LEVEL, 1, D3D11_SDK_VERSION, out.device.Put(), nullptr, out.context.Put());
 			if (SUCCEEDED(result)) {
 				out.software = type == D3D_DRIVER_TYPE_WARP;
 				return out;

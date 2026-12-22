@@ -1,0 +1,14 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "default",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "E:/Build/skyrim-render-core/lib",
+      "cacheVariables": { "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>" }
+    }
+  ],
+  "buildPresets": [{ "name": "default", "configurePreset": "default", "configuration": "Release" }],
+  "testPresets": [{ "name": "default", "configurePreset": "default", "configuration": "Release", "output": { "outputOnFailure": true } }]
+}

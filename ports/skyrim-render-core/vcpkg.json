@@ -1,0 +1,11 @@
+{
+  "name": "skyrim-render-core",
+  "version-semver": "0.1.0",
+  "description": "UI-agnostic offscreen Direct3D 11 model renderer for Skyrim SKSE plugins",
+  "license": "GPL-3.0-only",
+  "supports": "windows & x64",
+  "dependencies": [
+    { "name": "vcpkg-cmake", "host": true },
+    { "name": "vcpkg-cmake-config", "host": true }
+  ]
+}

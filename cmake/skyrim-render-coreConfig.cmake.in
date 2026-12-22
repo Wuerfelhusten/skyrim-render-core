@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+include("${CMAKE_CURRENT_LIST_DIR}/skyrim-render-coreTargets.cmake")
+set_and_check(RENDER_CORE_GAME_DIR "@PACKAGE_CMAKE_INSTALL_DATADIR@/skyrim-render-core/game")
+include("${CMAKE_CURRENT_LIST_DIR}/RenderCoreGame.cmake")
+check_required_components(skyrim-render-core)

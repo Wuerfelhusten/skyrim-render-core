@@ -1,0 +1,25 @@
+# Uses the library as a plugin would: from vcpkg, or from a checkout (RENDER_CORE_SOURCE_DIR).
+cmake_minimum_required(VERSION 3.25)
+project(render_core_consumer LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(RENDER_CORE_SOURCE_DIR "" CACHE PATH "Checkout to build instead of the vcpkg package")
+set(COMMONLIB_SOURCE_DIR "" CACHE PATH "CommonLib checkout; also compiles the game layer")
+
+if(RENDER_CORE_SOURCE_DIR)
+    add_subdirectory("${RENDER_CORE_SOURCE_DIR}" render-core)
+else()
+    find_package(skyrim-render-core CONFIG REQUIRED)
+endif()
+
+add_executable(consumer main.cpp)
+target_link_libraries(consumer PRIVATE render::core)
+
+if(COMMONLIB_SOURCE_DIR)
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
+    set(SKSE_SUPPORT_PATCH_SAFETY OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${COMMONLIB_SOURCE_DIR}" commonlib)
+    add_library(game_layer STATIC game.cpp)
+    render_core_add_game_layer(game_layer COMMONLIB CommonLibSSE)
+endif()

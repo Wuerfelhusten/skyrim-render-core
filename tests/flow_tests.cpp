@@ -81,7 +81,8 @@ namespace
 		const auto        recording = recorder.Finish().value();
 		render::Submitter submitter;
 		Check(submitter.TrySubmit(a_rig.context, recording, true) == Progress::kDone, "submit and flush");
-		Check(Until(10s, [&] { return submitter.Poll(a_rig.context); }) == Progress::kDone, "done though nothing else flushes");
+		// Not longer: after some seconds the driver may flush by itself.
+		Check(Until(2s, [&] { return submitter.Poll(a_rig.context); }) == Progress::kDone, "done though nothing else flushes");
 	}
 
 	// So large that the software renderer can't be done by the time it is asked.

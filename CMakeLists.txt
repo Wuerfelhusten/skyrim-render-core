@@ -21,6 +21,8 @@ endfunction()
 add_library(render_core STATIC
     src/Async.cpp
     src/Camera.cpp
+    src/Decode.cpp
+    src/DecodeMaterial.cpp
     src/Device.cpp
     src/Geometry.cpp
     src/Renderer.cpp

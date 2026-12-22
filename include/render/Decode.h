@@ -32,17 +32,23 @@ namespace render
 		Material material;
 
 		bool          usedSource = false;       // drawn with the geometry source's positions
-		bool          texturesPending = false;  // a texture has a path but no view: not loaded yet, in which case capture again later, or missing
+		bool          texturesPending = false;  // a texture has a path but no view: not loaded yet, so capture again later, or missing for good, so not forever
 		std::uint32_t droppedTriangles = 0;     // with an index past the vertices
 		std::uint32_t missingInfluences = 0;    // vertex weights on a bone that is missing, which the others make up for
 		std::uint32_t unposedVertices = 0;      // left without any bone, so placed by the shape's own transform
 	};
 
-	// Any thread. The error says why the shape can't be drawn; skip it and keep the others.
-	[[nodiscard]] std::expected<Decoded, std::string> Decode(const RawShape& a_shape, const DecodeOptions& a_options = {});
+	struct DecodeError
+	{
+		std::string text;
+		bool        texturesPending = false;  // see-through and its texture has a path but no view, so another capture may do better
+	};
+
+	// Any thread. On an error the shape can't be drawn; skip it and keep the others.
+	[[nodiscard]] std::expected<Decoded, DecodeError> Decode(const RawShape& a_shape, const DecodeOptions& a_options = {});
 	// The look alone, without what depends on the pose (normalTurn). Empty for an unknown shader.
 	[[nodiscard]] std::optional<Material> DecodeMaterial(const RawMaterial& a_material, Look a_look);
-	// Creates the buffers. Empty if the device refuses.
+	// Creates the buffers. Empty if the device refuses or a texture belongs to another one.
 	[[nodiscard]] std::optional<Mesh> Upload(ID3D11Device* a_device, const Decoded& a_shape);
 
 	// Bytes per vertex of a BSGraphics::VertexDesc.

@@ -11,7 +11,11 @@ applies to all of them.
 | [Async.h](../include/render/Async.h) | recording, submitting, reading back |
 | [Device.h](../include/render/Device.h) | a device apart from the game's |
 | [Save.h](../include/render/Save.h) | PNG and BC7 files (`render::images`) |
+| [Shape.h](../include/render/Shape.h) | a game shape as plain bytes |
+| [Decode.h](../include/render/Decode.h) | from such a shape to geometry and material |
 | [Ref.h](../include/render/Ref.h) | owning COM pointer |
+| [game/Capture.h](../game/include/render/game/Capture.h) | copies a model of the game into such shapes |
+| [game/Game.h](../game/include/render/game/Game.h) | the game's device, context and renderer lock |
 
 ## Ground rules
 
@@ -36,7 +40,7 @@ applies to all of them.
 | Pictures | 8 bits a channel, straight alpha |
 | Ownership | `Ref` shares: a mesh keeps its buffers and textures alive |
 | Devices | everything belongs to the device it was made on |
-| Errors | `std::expected` with a text when creating, `bool` or `Progress` when drawing |
+| Errors | `std::expected` with a text where the reason matters, `std::optional` or `bool` where there is only one, `bool` or `Progress` when drawing |
 
 ## Open questions
 

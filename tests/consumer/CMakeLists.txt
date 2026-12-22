@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 set(RENDER_CORE_SOURCE_DIR "" CACHE PATH "Checkout to build instead of the vcpkg package")
 set(COMMONLIB_SOURCE_DIR "" CACHE PATH "CommonLib checkout; also compiles the game layer")
 option(RENDER_CORE_IMAGES "Use render::images too" ON)
+option(COMMONLIB_ALL_RUNTIMES "Compile the game layer for SE and VR too" OFF)
 
 # Before project(), as vcpkg installs during it.
 if(NOT RENDER_CORE_SOURCE_DIR)
@@ -38,8 +39,8 @@ add_test(NAME consumer COMMAND consumer)
 
 if(COMMONLIB_SOURCE_DIR)
     set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
-    set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SKYRIM_SE ${COMMONLIB_ALL_RUNTIMES} CACHE BOOL "" FORCE)
+    set(ENABLE_SKYRIM_VR ${COMMONLIB_ALL_RUNTIMES} CACHE BOOL "" FORCE)
     set(SKSE_SUPPORT_PATCH_SAFETY OFF CACHE BOOL "" FORCE)
     add_subdirectory("${COMMONLIB_SOURCE_DIR}" commonlib EXCLUDE_FROM_ALL)
     add_library(game_layer STATIC game.cpp game_first.cpp ../../game/example/TakeMeshes.cpp)

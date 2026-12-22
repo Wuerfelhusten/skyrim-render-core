@@ -212,12 +212,43 @@ namespace
 
 		shape.material = Alpha(PLAIN);
 		shape.material.diffuse.path = "textures\\a.dds";
-		Check(!render::Decode(shape), "portrait: a see-through shape without its texture is left out");
+		const auto refused = render::Decode(shape);
+		Check(!refused && refused.error().texturesPending, "portrait: a see-through shape without its texture is left out, to be tried again");
+		shape.material.diffuse.path.clear();
+		const auto never = render::Decode(shape);
+		Check(!never && !never.error().texturesPending, "portrait: there is no texture to wait for");
+		shape.material.diffuse.path = "textures\\a.dds";
 		const auto item = render::Decode(shape, { .look = Look::kItem });
 		Check(item && item->texturesPending && !item->geometry.windingFront, "item: it is kept, and says that a texture is missing");
 		shape.material.diffuse.view = scenes::Texture(a_device, [](int, int, int) { return scenes::Byte(1, 2, 3); });
 		const auto ready = render::Decode(shape);
 		Check(ready && !ready->texturesPending, "all textures there");
+
+		// A texture this look doesn't draw is nothing to wait for.
+		const auto pending = [&](Look a_look) { return render::Decode(shape, { .look = a_look })->texturesPending; };
+		shape.material = Lighting(RawMaterial::kFaceGen);
+		shape.material.faceTint.path = "textures\\tint.dds";
+		Check(pending(Look::kPortrait) && !pending(Look::kItem), "a face tint counts for the portrait only");
+		shape.material = Lighting(RawMaterial::kGlowMap);
+		shape.material.glow.path = "textures\\glow.dds";
+		Check(!pending(Look::kPortrait), "a glow texture that isn't lit");
+		shape.material.emissive = { 1.0f, 1.0f, 1.0f };
+		shape.material.emissiveScale = 1.0f;
+		Check(pending(Look::kPortrait), "a glow texture that is");
+		shape.material = {};
+		shape.material.kind = RawMaterial::Kind::kEffect;
+		shape.material.palette.path = "textures\\palette.dds";
+		Check(!pending(Look::kPortrait), "a palette the effect doesn't use");
+		shape.material.flags = RawMaterial::kPaletteColour;
+		Check(pending(Look::kPortrait), "a palette it uses");
+
+		// Drawn with a texture of another device it would be wrong or crash.
+		const auto other = render::PrivateDevice::Create(true);
+		Require(other.has_value(), "second software device");
+		shape.material = Lighting(0);
+		shape.material.diffuse.view = scenes::Texture(a_device, [](int, int, int) { return scenes::Byte(1, 2, 3); });
+		const auto decoded = render::Decode(shape);
+		Check(decoded && render::Upload(a_device, *decoded) && !render::Upload(other->device.Get(), *decoded), "a texture of another device is refused");
 
 		shape.material = Lighting(RawMaterial::kFaceGenRGBTint);
 		shape.faceBranch = true;

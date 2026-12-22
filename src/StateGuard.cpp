@@ -156,6 +156,6 @@ namespace render
 	};
 
 	StateGuard::StateGuard(ID3D11DeviceContext* a_context) :
-		state(std::make_unique<State>(a_context)) {}
+		state(a_context ? std::make_unique<State>(a_context) : nullptr) {}
 	StateGuard::~StateGuard() = default;
 }

@@ -64,6 +64,9 @@ namespace render
 			kPremultAlpha = 1ull << 51,
 		};
 
+		// Whether the game lights it by its own colour, which a glow texture needs too.
+		[[nodiscard]] bool Emits() const { return emissive && ((flags & (kOwnEmit | kHasGlowMap)) || emissiveScale > 0.01f); }
+
 		// members
 		Kind          kind = Kind::kNone;
 		std::int32_t  feature = 0;

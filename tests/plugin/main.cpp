@@ -7,8 +7,11 @@
 #include <render/Save.h>
 #include <render/game/Capture.h>
 
+#include "../../game/src/Guard.h"
+
 #include <DirectXPackedVector.h>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <future>
@@ -56,32 +59,96 @@ namespace
 		return progress;
 	}
 
-	// The question the file data left open: does the memory follow the same rules?
-	void LogSkin(const render::RawShape& a_shape)
+	// What only live memory can answer: do bone indices count the whole skin, do all partitions
+	// hold the same vertices, and is triList what the GPU draws?
+	struct PartitionFacts
 	{
-		std::string partitions;
-		for (const auto& partition : a_shape.partitions) {
-			partitions += std::format(" [buffer {}, {} triangles, visible {}]", static_cast<int>(partition.buffer), partition.triangles, partition.visible);
+		std::uint32_t triangles = 0;
+		std::uint32_t bones = 0;
+		int           highestBone = -1;
+		bool          noData = false;
+		bool          sameVertices = false;
+		bool          noTriList = false;
+		bool          noRawIndices = false;
+		bool          sameIndices = false;
+		bool          noVertexMap = false;
+		bool          noWeights = false;
+		bool          noPalette = false;
+	};
+
+	void ReadPartition(const RE::NiSkinPartition& a_skin, std::uint32_t a_index, PartitionFacts& a_out)
+	{
+		const auto& part = a_skin.partitions[a_index];
+		const auto* first = a_skin.partitions[0].buffData;
+		const auto* data = part.buffData;
+		a_out.triangles = part.triangles;
+		a_out.bones = part.numBones;
+		a_out.noVertexMap = !part.vertexMap;
+		a_out.noWeights = !part.weights;
+		a_out.noPalette = !part.bonePalette;
+		a_out.noTriList = !part.triList;
+		a_out.noData = !data || !data->rawVertexData;
+		a_out.noRawIndices = !data || !data->rawIndexData;
+		if (a_out.noData) {
+			return;
 		}
-		int highest = -1;
-		for (const auto& buffer : a_shape.buffers) {
-			const auto stride = render::VertexStride(buffer.descriptor);
-			const auto skin = static_cast<std::uint32_t>(buffer.descriptor >> (4 * 6 + 2)) & 0x3C;
-			if (!(buffer.descriptor & (1ull << (44 + 6))) || !stride || skin + 12 > stride) {
+		const auto  descriptor = std::bit_cast<std::uint64_t>(data->vertexDesc);
+		const auto  stride = render::VertexStride(descriptor);
+		const auto  skin = static_cast<std::uint32_t>(descriptor >> (4 * 6 + 2)) & 0x3C;
+		const auto  count = static_cast<std::size_t>(part.triangles) * 3;
+		const auto* indices = part.triList ? part.triList : data->rawIndexData;
+		a_out.sameVertices = first && first->rawVertexData && std::memcmp(first->rawVertexData, data->rawVertexData, std::size_t{ a_skin.vertexCount } * stride) == 0;
+		a_out.sameIndices = part.triList && data->rawIndexData && std::memcmp(part.triList, data->rawIndexData, count * sizeof(std::uint16_t)) == 0;
+		if (!indices || !(descriptor & (1ull << (44 + 6))) || skin + 12 > stride) {
+			return;
+		}
+		for (std::size_t i = 0; i < count; ++i) {
+			if (indices[i] >= a_skin.vertexCount) {
 				continue;
 			}
-			for (std::size_t at = 0; at + stride <= buffer.bytes.size(); at += stride) {
-				for (int k = 0; k < 4; ++k) {
-					std::uint16_t half;
-					std::memcpy(&half, buffer.bytes.data() + at + skin + k * 2, sizeof(half));
-					if (DirectX::PackedVector::XMConvertHalfToFloat(half) > 1e-6f) {
-						highest = std::max(highest, static_cast<int>(buffer.bytes[at + skin + 8 + k]));
-					}
+			const auto* bytes = data->rawVertexData + std::size_t{ indices[i] } * stride + skin;
+			for (int k = 0; k < 4; ++k) {
+				std::uint16_t half;
+				std::memcpy(&half, bytes + k * 2, sizeof(half));
+				if (DirectX::PackedVector::XMConvertHalfToFloat(half) > 1e-6f) {
+					a_out.highestBone = std::max(a_out.highestBone, static_cast<int>(bytes[8 + k]));
 				}
 			}
 		}
-		logger::info("  shape '{}': {} vertices, {} buffers, {} bones, highest bone used {}{}{}", a_shape.name, a_shape.vertexCount, a_shape.buffers.size(), a_shape.bones.size(), highest,
-		             highest >= static_cast<int>(a_shape.bones.size()) ? " BEYOND THE SKELETON" : "", partitions);
+	}
+
+	Progress LogSkins(RE::NiAVObject* a_model)
+	{
+		const render::game::TryRendererLock lock;
+		if (!lock) {
+			return Progress::kBusy;
+		}
+		RE::BSVisit::TraverseScenegraphGeometries(a_model, [](RE::BSGeometry* a_geometry) {
+			const auto* instance = a_geometry->GetGeometryRuntimeData().skinInstance.get();
+			const auto* skin = instance ? instance->skinPartition.get() : nullptr;
+			if (!skin || !instance->skinData) {
+				return RE::BSVisit::BSVisitControl::kContinue;
+			}
+			const auto bones = instance->skinData->GetBoneCount();
+			logger::info("  skin '{}': {} bones, {} vertices, {} partitions", a_geometry->name.c_str(), bones, skin->vertexCount, skin->numPartitions);
+			for (std::uint32_t i = 0; i < skin->numPartitions; ++i) {
+				PartitionFacts f;
+				if (!render::game::detail::Guarded([&] { ReadPartition(*skin, i, f); })) {
+					logger::info("    {}: UNREADABLE", i);
+					continue;
+				}
+				logger::info("    {}: {} triangles, {} bones, highest bone used {}{}{}, vertices {}, triList {}{}{}{}", i, f.triangles, f.bones, f.highestBone,
+				             f.highestBone >= static_cast<int>(f.bones) ? " (counts the whole skin)" : "", f.highestBone >= static_cast<int>(bones) ? " BEYOND THE SKELETON" : "",
+				             f.noData ? "MISSING" : f.sameVertices ? "as in partition 0"
+				                                                   : "DIFFERENT from partition 0",
+				             f.noTriList ? "missing" : f.noRawIndices ? "there, GPU list missing"
+				                                   : f.sameIndices    ? "equals the GPU list"
+				                                                      : "DIFFERS from the GPU list",
+				             f.noVertexMap ? ", no vertexMap" : "", f.noWeights ? ", no weights" : "", f.noPalette ? ", no bonePalette" : "");
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		return Progress::kDone;
 	}
 
 	struct Job
@@ -97,7 +164,9 @@ namespace
 		logger::info("{}", a_job->name);
 		const auto start = Clock::now();
 		double     longest = 0.0;
-		OnGameThread([&] { a_job->capture.emplace(a_job->model.get()); });
+		Repeat("skins", [&] { return LogSkins(a_job->model.get()); });
+		// The player's own model is hidden in first person.
+		OnGameThread([&] { a_job->capture.emplace(a_job->model.get(), render::game::CaptureOptions{ .ignoreRootCulled = true }); });
 		const auto                    captured = Repeat("capture", [&] {
             const auto before = Clock::now();
             const auto progress = a_job->capture->Step();
@@ -121,14 +190,13 @@ namespace
 		auto* const               device = render::game::Device();
 		std::vector<render::Mesh> meshes;
 		for (const auto& shape : shapes) {
-			LogSkin(shape);
 			const auto decoded = render::Decode(shape);
 			if (!decoded) {
-				logger::info("    not drawn: {}", decoded.error());
+				logger::info("  '{}' not drawn: {}{}", shape.name, decoded.error().text, decoded.error().texturesPending ? " (yet)" : "");
 				continue;
 			}
 			if (decoded->droppedTriangles || decoded->missingInfluences || decoded->unposedVertices || decoded->texturesPending) {
-				logger::info("    {} triangles dropped, {} weights without a bone, {} vertices unposed, textures pending: {}", decoded->droppedTriangles, decoded->missingInfluences, decoded->unposedVertices, decoded->texturesPending);
+				logger::info("  '{}': {} triangles dropped, {} weights without a bone, {} vertices unposed, textures pending: {}", shape.name, decoded->droppedTriangles, decoded->missingInfluences, decoded->unposedVertices, decoded->texturesPending);
 			}
 			if (auto mesh = render::Upload(device, *decoded)) {
 				meshes.push_back(std::move(*mesh));
@@ -143,10 +211,17 @@ namespace
 			return;
 		}
 
-		static auto renderer = render::Renderer::Create(device);
-		static auto recorder = render::Recorder::Create(device);
-		static auto spare = render::PrivateDevice::Create();
-		auto        surface = render::Surface::Create(device, 1024, 1024, 2);
+		struct Gpu
+		{
+			std::expected<render::Renderer, std::string>      renderer;
+			std::expected<render::Recorder, std::string>      recorder;
+			std::expected<render::PrivateDevice, std::string> spare;
+			render::Submitter                                 submitter;
+		};
+		// Never released: at exit the driver's threads are already gone.
+		static auto& gpu = *new Gpu{ render::Renderer::Create(device), render::Recorder::Create(device), render::PrivateDevice::Create(), {} };
+		auto& [renderer, recorder, spare, submitter] = gpu;
+		auto surface = render::Surface::Create(device, 1024, 1024, 2);
 		if (!renderer || !recorder || !surface) {
 			logger::error("  {}{}{}", renderer ? "" : renderer.error(), recorder ? "" : recorder.error(), surface ? "" : surface.error());
 			return;
@@ -156,7 +231,6 @@ namespace
 			logger::error("  {}", readback.error());
 			return;
 		}
-		static render::Submitter submitter;
 		for (const float yaw : { 0.0f, 35.0f, 180.0f }) {
 			const render::Camera camera{ .yaw = yaw };
 			const bool           drawn = renderer->Draw(recorder->Context(), { .meshes = meshes, .view = render::Frame(*bounds, camera), .light = render::PortraitLight(camera), .grade = render::PORTRAIT_GRADE }, *surface);
@@ -200,26 +274,32 @@ namespace
 		}
 		auto* const model = target ? target->Get3D(false) : nullptr;
 		if (!model || busy.exchange(true)) {
-			RE::DebugNotification(model ? "Render test: still at work" : "Render test: no model");
+			RE::SendHUDMessage::ShowHUDMessage(model ? "Render test: still at work" : "Render test: no model");
 			return;
 		}
-		RE::DebugNotification("Render test: started");
+		RE::SendHUDMessage::ShowHUDMessage("Render test: started");
 		std::string name = std::format("{:08X}", target->GetFormID());
 		auto        whole = std::make_shared<Job>(name + "-whole", RE::NiPointer<RE::NiAVObject>(model));
 		auto* const head = target->GetFaceNodeSkinned();
 		auto        face = head ? std::make_shared<Job>(name + "-head", RE::NiPointer<RE::NiAVObject>(head), true) : nullptr;
-		std::thread([whole, face] {
-			try {
-				Render(whole);
-				if (face) {
-					Render(face);
+		std::thread([whole = std::move(whole), face = std::move(face)]() mutable {
+			for (const auto& job : { whole, face }) {
+				try {
+					if (job) {
+						Render(job);
+					}
+				} catch (const std::exception& e) {
+					logger::error("{}", e.what());
 				}
-			} catch (const std::exception& e) {
-				logger::error("{}", e.what());
 			}
 			logger::info("finished");
 			busy = false;
-			SKSE::GetTaskInterface()->AddTask([] { RE::DebugNotification("Render test: finished, see the log"); });
+			// The jobs may still hold the game's objects after an error; those go on its own thread.
+			SKSE::GetTaskInterface()->AddTask([whole = std::move(whole), face = std::move(face)]() mutable {
+				whole.reset();
+				face.reset();
+				RE::SendHUDMessage::ShowHUDMessage("Render test: finished, see the log");
+			});
 		}).detach();
 	}
 

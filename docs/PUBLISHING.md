@@ -67,7 +67,9 @@ git commit -m "Add skyrim-render-core 0.1.0 to the versions"
 git push origin master
 ```
 
-`x-add-version` reads the committed port, which is why this is a second commit. It writes the
+`x-add-version` records the port's folder as it lies on disk, committed or not and without a
+warning, so commit the port first. Before pushing, the new `git-tree` must equal
+`git rev-parse HEAD:ports/skyrim-render-core`, or nobody else can find it. It writes the
 two files itself, also the first time. By hand they would be:
 
 `versions/s-/skyrim-render-core.json`, newest version first. `git-tree` is the output of

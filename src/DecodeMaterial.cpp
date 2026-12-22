@@ -172,7 +172,7 @@ namespace render
 		out.specularStrength = has(RawMaterial::kSpecular) ? std::clamp(0.04f + Finite(a_in.specularScale, 0.0f, 2.5f, 1.0f) * 0.055f, 0.02f, 0.18f) : 0.045f;
 		out.specularPower = Finite(a_in.specularPower, 10.0f, 96.0f, 42.0f);
 
-		const bool emits = a_in.emissive && (has(RawMaterial::kOwnEmit | RawMaterial::kHasGlowMap) || a_in.emissiveScale > 0.01f);
+		const bool emits = a_in.Emits();
 		if (emits) {
 			out.emissive = Colour(*a_in.emissive, 0.0f);
 			out.emissiveStrength = Finite(a_in.emissiveScale * 0.12f, 0.0f, 0.32f, 0.0f);

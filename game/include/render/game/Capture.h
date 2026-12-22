@@ -6,12 +6,14 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace RE
 {
 	class NiAVObject;
+	class NiProperty;
 }
 
 // From an object of the game to meshes, in three steps: Capture copies the raw bytes on the game
@@ -36,6 +38,11 @@ namespace RE
 // GPU only, as reading them back would wait for it, and anything that is no triangle shape.
 namespace render::game
 {
+	// The look of a single shape, for a plugin that has the geometry already: its shader property
+	// and its alpha property, which may be null. For DecodeMaterial(). Empty for no lighting or
+	// effect shader. On the game thread, with the properties kept alive by the caller.
+	[[nodiscard]] std::optional<RawMaterial> ReadMaterial(RE::NiProperty* a_shader, RE::NiProperty* a_alpha);
+
 	struct CaptureOptions
 	{
 		std::chrono::microseconds budget{ 2000 };            // a step ends once it took this long, but takes a shape at least

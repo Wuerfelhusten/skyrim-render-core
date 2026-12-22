@@ -120,6 +120,11 @@ std::vector<render::Mesh> TakeMeshes(render::game::Capture& a_capture)  // once 
 }
 ```
 
+These meshes belong to the game's device: draw them with the live view below, not with
+`Picture()`. [tests/plugin/main.cpp](tests/plugin/main.cpp) does the whole way from a model of
+the game to a file. `Decoded::texturesPending` and `DecodeError::texturesPending` say that the
+game is still loading a texture; capture again a little later, but not forever.
+
 With `render::images`, the picture becomes files:
 
 ```cpp
@@ -172,7 +177,8 @@ This builds in `build/`. For another folder or generator, add a preset that inhe
 
 [tests/consumer](tests/consumer) is a project of its own that uses the library as a plugin
 does. It takes the package, or the checkout in `RENDER_CORE_SOURCE_DIR`; with
-`COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib.
+`COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib,
+and with `COMMONLIB_ALL_RUNTIMES` for SE and VR too; do that before a release.
 
 [tests/plugin](tests/plugin) is an SKSE plugin that tries it in the game: F10 renders the
 reference selected in the console, or the player, to `Data/SKSE/Plugins/RenderCoreTest`.
@@ -182,5 +188,5 @@ reference selected in the console, or the player, to `Data/SKSE/Plugins/RenderCo
 ## Licence
 
 GPL-3.0 ([LICENSE](LICENSE)) with additional permissions in [EXCEPTIONS.md](EXCEPTIONS.md),
-which allow linking with the game and with modding libraries. Origins are in
-[NOTICE.md](NOTICE.md).
+which allow linking with the game and with modding libraries. Parts come from Fitting Room,
+which is published without them. Origins are in [NOTICE.md](NOTICE.md).

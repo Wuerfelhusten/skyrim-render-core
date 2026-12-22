@@ -108,7 +108,7 @@ namespace render
 
 	// Puts back what Draw() changes in a context, and lifts a predicate meanwhile, which could skip
 	// the drawing. For drawing in the middle of the game's frame. Not kept: unordered access views
-	// of the output merger past slot 7, which only Direct3D 11.1 has.
+	// of the output merger past slot 7, which only Direct3D 11.1 has. Does nothing for null.
 	class StateGuard
 	{
 	public:

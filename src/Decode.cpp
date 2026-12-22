@@ -1,5 +1,7 @@
 #include "render/Decode.h"
 
+#include "D3D.h"
+
 #include <DirectXPackedVector.h>
 
 #include <algorithm>
@@ -51,11 +53,6 @@ namespace render
 			const auto& t = a_transform.translate;
 			result.translate = result * Point{ -t[0], -t[1], -t[2] };
 			return result;
-		}
-
-		bool IsFinite(const Point& a_point)
-		{
-			return std::isfinite(a_point[0]) && std::isfinite(a_point[1]) && std::isfinite(a_point[2]);
 		}
 
 		template <class T>
@@ -180,7 +177,8 @@ namespace render
 			const auto toTarget = Inverse(space) * ReferenceSpace(*source);
 			for (auto& position : positions) {
 				const auto p = toTarget * Point{ position[0], position[1], position[2] };
-				if (!IsFinite(p)) {
+				// A source out there must not cost the shape. Written so that NaN fails.
+				if (!std::ranges::all_of(p, [](float a_value) { return std::abs(a_value) <= Geometry::MAX_COORDINATE; })) {
 					return {};
 				}
 				position = { p[0], p[1], p[2], 0.0f };
@@ -316,11 +314,20 @@ namespace render
 			bool                                  takesColour = false;
 		};
 
-		bool Pending(const RawMaterial& a_material)
+		bool Pending(const RawTexture& a_texture) { return !a_texture.view && !a_texture.path.empty(); }
+
+		// Only of the textures that this look draws.
+		bool Pending(const RawMaterial& a_in, Look a_look)
 		{
-			const RawTexture* const textures[]{ &a_material.diffuse, &a_material.normal, &a_material.faceTint, &a_material.detail, &a_material.envMap,
-				                                &a_material.envMask, &a_material.glow, &a_material.palette };
-			return std::ranges::any_of(textures, [](const auto* a_texture) { return !a_texture->view && !a_texture->path.empty(); });
+			if (Pending(a_in.diffuse)) {
+				return true;
+			}
+			if (a_in.kind == RawMaterial::Kind::kEffect) {
+				return (a_in.flags & RawMaterial::kPaletteColour) && Pending(a_in.palette);
+			}
+			const bool face = a_look == Look::kPortrait && a_in.feature == RawMaterial::kFaceGen;
+			return Pending(a_in.normal) || Pending(a_in.envMap) || Pending(a_in.envMask) || (face && (Pending(a_in.faceTint) || Pending(a_in.detail))) ||
+			       (a_in.Emits() && Pending(a_in.glow));
 		}
 	}
 
@@ -334,21 +341,21 @@ namespace render
 		return has(kPosition) * 16 + has(kUV) * 4 + has(2) * 4 + has(kNormal) * (4 + has(4) * 4) + has(kColour) * 4 + has(kSkinning) * 12 + has(kEyeData) * 4;
 	}
 
-	std::expected<Decoded, std::string> Decode(const RawShape& a_shape, const DecodeOptions& a_options)
+	std::expected<Decoded, DecodeError> Decode(const RawShape& a_shape, const DecodeOptions& a_options)
 	{
 		Decoded out;
 		auto    material = DecodeMaterial(a_shape.material, a_options.look);
 		if (!material) {
-			return std::unexpected("neither a lighting nor an effect shader");
+			return std::unexpected(DecodeError{ "neither a lighting nor an effect shader" });
 		}
 		out.material = std::move(*material);
-		out.texturesPending = Pending(a_shape.material);
+		out.texturesPending = Pending(a_shape.material, a_options.look);
 		if (a_options.skinCountsAsFace && a_shape.faceBranch && a_shape.material.kind == RawMaterial::Kind::kLighting && a_shape.material.feature == RawMaterial::kFaceGenRGBTint) {
 			out.material.faceGen = true;
 		}
 		// Its texture is what shapes a see-through layer; without it a beard would be a solid patch.
 		if (a_options.look == Look::kPortrait && out.material.useAlpha && !out.material.diffuse && !out.material.effect) {
-			return std::unexpected("see-through, but its texture isn't loaded");
+			return std::unexpected(DecodeError{ "see-through, but its texture isn't loaded", Pending(a_shape.material.diffuse) });
 		}
 
 		// Partitions normally share one buffer. Copies of it are taken for the same, so that a vertex is posed once.
@@ -404,7 +411,7 @@ namespace render
 			}
 		}
 		if (indices.empty()) {
-			return std::unexpected(out.droppedTriangles ? std::format("all {} triangles point past the vertices", out.droppedTriangles) : problem);
+			return std::unexpected(DecodeError{ out.droppedTriangles ? std::format("all {} triangles point past the vertices", out.droppedTriangles) : problem });
 		}
 
 		out.material.normalTurn = poser.MainTurn();
@@ -417,7 +424,7 @@ namespace render
 		}
 		auto geometry = Geometry::Build(std::move(vertices), std::move(indices));
 		if (!geometry) {
-			return std::unexpected("a vertex position is not finite or too far out");
+			return std::unexpected(DecodeError{ "a vertex position is not finite or too far out" });
 		}
 		out.geometry = std::move(*geometry);
 		out.geometry.windingFront = windingFront;
@@ -428,6 +435,15 @@ namespace render
 	{
 		Mesh mesh;
 		static_cast<Material&>(mesh) = a_shape.material;
-		return Upload(a_device, a_shape.geometry, mesh) ? std::optional(std::move(mesh)) : std::nullopt;
+		if (!Upload(a_device, a_shape.geometry, mesh)) {
+			return std::nullopt;
+		}
+		// Compared with the new buffer, not with a_device: an overlay may have wrapped that.
+		for (const auto* view : { &mesh.diffuse, &mesh.faceTint, &mesh.detail, &mesh.normalMap, &mesh.glow, &mesh.envMap, &mesh.envMask, &mesh.palette }) {
+			if (*view && !detail::OnDevice(mesh.vertexBuffer.Get(), view->Get())) {
+				return std::nullopt;
+			}
+		}
+		return mesh;
 	}
 }

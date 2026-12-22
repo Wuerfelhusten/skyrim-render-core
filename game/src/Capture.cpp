@@ -55,8 +55,6 @@ namespace render::game
 		              Same(RawMaterial::kHasGlowMap, ShaderFlag::kGlowMap) && Same(RawMaterial::kPremultAlpha, ShaderFlag::kPremultAlpha));
 		static_assert(sizeof(RE::BSGraphics::VertexDesc) == sizeof(RawVertices::descriptor));
 
-		CRITICAL_SECTION* Native(REX::W32::CRITICAL_SECTION& a_section) { return reinterpret_cast<CRITICAL_SECTION*>(&a_section); }
-
 		Transform Convert(const RE::NiTransform& a_transform)
 		{
 			const auto& r = a_transform.rotate.entry;
@@ -106,6 +104,17 @@ namespace render::game
 			float                           materialAlpha = 1.0f;
 		};
 
+		RawMaterial::Kind KindOf(RE::BSShaderProperty* a_property)
+		{
+			if (!a_property || !a_property->material) {
+				return RawMaterial::Kind::kNone;
+			}
+			if (netimmerse_cast<RE::BSEffectShaderProperty*>(a_property)) {
+				return RawMaterial::Kind::kEffect;
+			}
+			return netimmerse_cast<RE::BSLightingShaderProperty*>(a_property) ? RawMaterial::Kind::kLighting : RawMaterial::Kind::kNone;
+		}
+
 		[[nodiscard]] bool ReadHead(RE::BSTriShape* a_shape, Head& a_out)
 		{
 			return Guarded([&] {
@@ -132,13 +141,8 @@ namespace render::game
 
 				auto* const property = geometry.shaderProperty.get();
 				a_out.shader = property != nullptr;
-				if (!property || !property->material) {
-					return;
-				}
-				if (netimmerse_cast<RE::BSEffectShaderProperty*>(property)) {
-					a_out.kind = RawMaterial::Kind::kEffect;
-				} else if (netimmerse_cast<RE::BSLightingShaderProperty*>(property)) {
-					a_out.kind = RawMaterial::Kind::kLighting;
+				a_out.kind = KindOf(property);
+				if (a_out.kind == RawMaterial::Kind::kLighting) {
 					a_out.materialAlpha = static_cast<RE::BSLightingShaderMaterialBase*>(property->material)->materialAlpha;
 				}
 			});
@@ -180,18 +184,13 @@ namespace render::game
 			};
 			std::vector<Bone> bones(a_head.bones);
 			auto* const       skin = a_head.skin;
-			// VR has no lock here, and a build that also runs there can't know its place.
-			const auto lock = [&] {
-#if defined(EXCLUSIVE_SKYRIM_FLAT)
-				return TryEnterCriticalSection(Native(skin->lock)) != FALSE;
-#else
-				return true;
-#endif
-			};
+			// At 0x60 on SE and AE; VR has none. The header only names it in a build without VR.
+			const auto section = [&] { return &REL::RelocateMember<CRITICAL_SECTION>(skin, 0x60); };
+			const auto lock = [&] { return REL::Module::IsVR() || TryEnterCriticalSection(section()) != FALSE; };
 			const auto unlock = [&] {
-#if defined(EXCLUSIVE_SKYRIM_FLAT)
-				LeaveCriticalSection(Native(skin->lock));
-#endif
+				if (!REL::Module::IsVR()) {
+					LeaveCriticalSection(section());
+				}
 			};
 			const auto access = GuardedLocked(lock, unlock, [&] {
 				for (std::uint32_t i = 0; i < a_head.bones; ++i) {
@@ -549,68 +548,73 @@ namespace render::game
 			a_textures.diffuse.Read(a_material->sourceTexture.get(), a_material->sourceTexturePath.c_str());
 			a_textures.palette.Read(a_material->greyscaleTexture.get(), a_material->greyscaleTexturePath.c_str());
 		}
+	}
 
-		[[nodiscard]] bool ReadMaterial(RE::BSTriShape* a_shape, RawMaterial::Kind a_kind, RawMaterial& a_out)
-		{
-			Numbers    in;
-			Textures   textures;
-			const bool read = Guarded([&] {
-				const auto& geometry = a_shape->GetGeometryRuntimeData();
-				auto* const property = geometry.shaderProperty.get();
-				const auto* material = property->material;
-				in.flags = property->flags.underlying();
-				in.propertyAlpha = property->alpha;
-				in.uvOffset = { material->texCoordOffset[0].x, material->texCoordOffset[0].y };
-				in.uvScale = { material->texCoordScale[0].x, material->texCoordScale[0].y };
-				if (const auto* alpha = geometry.alphaProperty.get()) {
-					in.hasAlphaProperty = true;
-					in.alphaFlags = alpha->alphaFlags;
-					in.alphaThreshold = alpha->alphaThreshold;
-				}
-				if (a_kind == RawMaterial::Kind::kEffect) {
-					ReadEffect(static_cast<RE::BSEffectShaderMaterial*>(property->material), in, textures);
-				} else {
-					ReadLighting(static_cast<RE::BSLightingShaderProperty*>(property), in, textures);
-				}
-			});
+	std::optional<RawMaterial> ReadMaterial(RE::NiProperty* a_shader, RE::NiProperty* a_alpha)
+	{
+		Numbers    in;
+		Textures   textures;
+		auto       kind = RawMaterial::Kind::kNone;
+		const bool read = Guarded([&] {
+			auto* const property = netimmerse_cast<RE::BSShaderProperty*>(a_shader);
+			kind = KindOf(property);
+			if (kind == RawMaterial::Kind::kNone) {
+				return;
+			}
+			const auto* material = property->material;
+			in.flags = property->flags.underlying();
+			in.propertyAlpha = property->alpha;
+			in.uvOffset = { material->texCoordOffset[0].x, material->texCoordOffset[0].y };
+			in.uvScale = { material->texCoordScale[0].x, material->texCoordScale[0].y };
+			if (const auto* alpha = netimmerse_cast<RE::NiAlphaProperty*>(a_alpha)) {
+				in.hasAlphaProperty = true;
+				in.alphaFlags = alpha->alphaFlags;
+				in.alphaThreshold = alpha->alphaThreshold;
+			}
+			if (kind == RawMaterial::Kind::kEffect) {
+				ReadEffect(static_cast<RE::BSEffectShaderMaterial*>(property->material), in, textures);
+			} else {
+				ReadLighting(static_cast<RE::BSLightingShaderProperty*>(property), in, textures);
+			}
+		});
 
-			// Taken over after a fault too, or the references would be lost.
-			const auto take = [](const Texture& a_texture) {
-				RawTexture texture;
-				*texture.view.Put() = a_texture.view;
-				texture.path = a_texture.path.text;
-				return texture;
-			};
-			a_out.diffuse = take(textures.diffuse);
-			a_out.normal = take(textures.normal);
-			a_out.faceTint = take(textures.faceTint);
-			a_out.detail = take(textures.detail);
-			a_out.envMap = take(textures.envMap);
-			a_out.envMask = take(textures.envMask);
-			a_out.glow = take(textures.glow);
-			a_out.palette = take(textures.palette);
+		RawMaterial result;
+		// Taken over after a fault too, or the references would be lost.
+		const auto take = [](const Texture& a_texture) {
+			RawTexture texture;
+			*texture.view.Put() = a_texture.view;
+			texture.path = a_texture.path.text;
+			return texture;
+		};
+		result.diffuse = take(textures.diffuse);
+		result.normal = take(textures.normal);
+		result.faceTint = take(textures.faceTint);
+		result.detail = take(textures.detail);
+		result.envMap = take(textures.envMap);
+		result.envMask = take(textures.envMask);
+		result.glow = take(textures.glow);
+		result.palette = take(textures.palette);
 
-			a_out.kind = a_kind;
-			a_out.feature = in.feature;
-			a_out.flags = in.flags;
-			a_out.propertyAlpha = in.propertyAlpha;
-			a_out.hasAlphaProperty = in.hasAlphaProperty;
-			a_out.alphaFlags = in.alphaFlags;
-			a_out.alphaThreshold = in.alphaThreshold;
-			a_out.uvOffset = in.uvOffset;
-			a_out.uvScale = in.uvScale;
-			a_out.materialAlpha = in.materialAlpha;
-			a_out.specularPower = in.specularPower;
-			a_out.specularScale = in.specularScale;
-			a_out.emissive = in.emits ? std::optional(in.emissive) : std::nullopt;
-			a_out.emissiveScale = in.emissiveScale;
-			a_out.tint = in.tint;
-			a_out.envScale = in.envScale;
-			a_out.effectColour = in.effectColour;
-			a_out.effectScale = in.effectScale;
-			a_out.falloff = in.falloff;
-			return read;
-		}
+		result.kind = kind;
+		result.feature = in.feature;
+		result.flags = in.flags;
+		result.propertyAlpha = in.propertyAlpha;
+		result.hasAlphaProperty = in.hasAlphaProperty;
+		result.alphaFlags = in.alphaFlags;
+		result.alphaThreshold = in.alphaThreshold;
+		result.uvOffset = in.uvOffset;
+		result.uvScale = in.uvScale;
+		result.materialAlpha = in.materialAlpha;
+		result.specularPower = in.specularPower;
+		result.specularScale = in.specularScale;
+		result.emissive = in.emits ? std::optional(in.emissive) : std::nullopt;
+		result.emissiveScale = in.emissiveScale;
+		result.tint = in.tint;
+		result.envScale = in.envScale;
+		result.effectColour = in.effectColour;
+		result.effectScale = in.effectScale;
+		result.falloff = in.falloff;
+		return read && kind != RawMaterial::Kind::kNone ? std::optional(std::move(result)) : std::nullopt;
 	}
 
 	struct Capture::State
@@ -687,6 +691,9 @@ namespace render::game
 				return Access::kFault;
 			}
 			if (culled && !(options.ignoreRootCulled && a_node.depth == 0)) {
+				if (a_node.depth == 0) {
+					Skip(name.text, "the whole model is hidden");
+				}
 				return Access::kRead;
 			}
 			if (shape) {
@@ -797,16 +804,31 @@ namespace render::game
                 if ((head.skin != nullptr) != a_out.skinned || (head.skin && (BrokenSkin(head) || head.partitionVertices != a_out.vertexCount || head.bones != a_out.bones.size()))) {
                     return "changed while it was captured";
                 }
+                // The source's material isn't used, so its kind was never noted.
+                if (&a_out == &raw && head.kind != raw.material.kind) {
+                    return "changed while it was captured";
+                }
                 return head.skin ? CopySkinned(head, totals, a_out, a_notes) : CopyUnskinned(a_shape, totals, a_out);
 			};
 			if (const auto* reason = bytes(a_found.shape.get(), raw, notes)) {
 				Skip(raw.name, reason);
 				return;
 			}
-			if (!ReadMaterial(a_found.shape.get(), raw.material.kind, raw.material)) {
+			RE::NiProperty*            shader = nullptr;
+			RE::NiProperty*            alpha = nullptr;
+			std::optional<RawMaterial> material;
+			if (Guarded([&] {
+					const auto& geometry = a_found.shape->GetGeometryRuntimeData();
+					shader = geometry.shaderProperty.get();
+					alpha = geometry.alphaProperty.get();
+				})) {
+				material = ReadMaterial(shader, alpha);
+			}
+			if (!material) {
 				Skip(raw.name, UNREADABLE);
 				return;
 			}
+			raw.material = std::move(*material);
 			for (auto& note : notes) {
 				Skip(raw.name, std::move(note));
 			}
@@ -846,12 +868,20 @@ namespace render::game
 	Capture& Capture::operator=(Capture&&) noexcept = default;
 	Capture::~Capture() = default;
 
-	std::vector<RawShape>            Capture::Take() { return state->result ? std::exchange(state->shapes, {}) : std::vector<RawShape>{}; }
-	const std::vector<SkippedShape>& Capture::Skipped() const { return state->skipped; }
-	std::size_t                      Capture::SourceMatches() const { return state->sourceMatches; }
+	std::vector<RawShape> Capture::Take() { return state && state->result ? std::exchange(state->shapes, {}) : std::vector<RawShape>{}; }
+	std::size_t           Capture::SourceMatches() const { return state ? state->sourceMatches : 0; }
+
+	const std::vector<SkippedShape>& Capture::Skipped() const
+	{
+		static const std::vector<SkippedShape> none;
+		return state ? state->skipped : none;
+	}
 
 	Progress Capture::Step()
 	{
+		if (!state) {
+			return Progress::kFailed;
+		}
 		auto& s = *state;
 		if (s.result) {
 			return *s.result;

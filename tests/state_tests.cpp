@@ -318,8 +318,9 @@ Corner HS(InputPatch<Corner, 3> i, uint n : SV_OutputControlPointID) { return i[
 
 int main()
 {
-	const auto         rig = Rig::Software();
-	const ForeignState foreign(rig);
+	const render::StateGuard nothing(nullptr);  // allowed: the game's context is null at first
+	const auto               rig = Rig::Software();
+	const ForeignState       foreign(rig);
 	TestDrawIgnoresForeignState(rig, foreign);
 	TestGuardRestores(rig, foreign);
 	TestAllTargets(rig);

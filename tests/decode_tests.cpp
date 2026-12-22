@@ -144,7 +144,7 @@ namespace
 	bool At(const render::Vertex& a_vertex, const Point& a_point) { return Near(a_vertex.px, a_point[0]) && Near(a_vertex.py, a_point[1]) && Near(a_vertex.pz, a_point[2]); }
 
 	// Vertices come out in the order the triangles first use them.
-	bool Positions(const std::expected<render::Decoded, std::string>& a_result, const std::vector<Point>& a_points)
+	bool Positions(const std::expected<render::Decoded, render::DecodeError>& a_result, const std::vector<Point>& a_points)
 	{
 		return a_result && std::ranges::equal(a_result->geometry.vertices, a_points, At);
 	}
@@ -332,7 +332,7 @@ namespace
 		auto result = render::Decode(Plain(STATIC, SQUARE, { 0, 1, 2, 0, 2, 4 }));
 		Check(result && result->droppedTriangles == 1 && result->geometry.indices.size() == 3 && result->geometry.vertices.size() == 3, "one bad index costs its triangle, not the shape");
 		result = render::Decode(Plain(STATIC, SQUARE, { 9, 9, 9 }));
-		Check(!result && result.error().contains("1 triangles"), "only bad indices");
+		Check(!result && result.error().text.contains("1 triangles"), "only bad indices");
 		Check(!render::Decode(Plain(STATIC, SQUARE, {})), "no triangles");
 
 		auto corners = SQUARE;
@@ -404,6 +404,7 @@ namespace
 		Check(refused([](auto&, auto& a_source) { a_source.buffers[0].bytes.resize(100); }), "a source with too few bytes");
 		Check(refused([](auto& a_target, auto&) { a_target.local.scale = 1e-7f; }), "a space of no size");
 		Check(refused([](auto&, auto& a_source) { a_source.local.translate[0] = NOT_A_NUMBER; }), "positions that are not finite");
+		Check(refused([](auto&, auto& a_source) { a_source.local.translate[0] = 2e6f; }), "positions too far out cost the source, not the shape");
 		Check(refused([](auto& a_target, auto&) { a_target.name.clear(); }), "no name");
 
 		// Only dynamic shapes are replaced.

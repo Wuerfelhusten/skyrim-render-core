@@ -3,6 +3,7 @@
 
 #include <render/Async.h>
 #include <render/Device.h>
+#include <render/game/Capture.h>
 #ifdef WITH_IMAGES
 #	include <render/Save.h>
 #endif

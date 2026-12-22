@@ -42,7 +42,7 @@ if(COMMONLIB_SOURCE_DIR)
     set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
     set(SKSE_SUPPORT_PATCH_SAFETY OFF CACHE BOOL "" FORCE)
     add_subdirectory("${COMMONLIB_SOURCE_DIR}" commonlib EXCLUDE_FROM_ALL)
-    add_library(game_layer STATIC game.cpp game_first.cpp)
+    add_library(game_layer STATIC game.cpp game_first.cpp ../../game/example/TakeMeshes.cpp)
     render_core_add_game_layer(game_layer COMMONLIB CommonLibSSE)
     # Nothing is linked here, so its headers are enough: CommonLib itself takes long to build.
     set_target_properties(game_layer PROPERTIES OPTIMIZE_DEPENDENCIES ON)

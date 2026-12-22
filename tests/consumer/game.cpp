@@ -5,4 +5,9 @@
 #	include <render/Save.h>
 #endif
 
+#include <render/game/Capture.h>
+
 #include <RE/Skyrim.h>
+
+// The device converts without a cast.
+auto MakeRenderer() { return render::Renderer::Create(render::game::Device()); }

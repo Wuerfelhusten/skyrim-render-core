@@ -11,20 +11,19 @@ It started as the model renderer of [FUCK](https://github.com/Fuzzlesz/FUCK), se
 
 | Target | Contents | Needs |
 |---|---|---|
-| `render::core` | camera, light, model shader, supersampled surfaces with alpha, private devices, recording and reading back without waiting, state guard | Direct3D 11 |
+| `render::core` | decoding of game shapes, camera, light, model shader, supersampled surfaces with alpha, private devices, recording and reading back without waiting, state guard | Direct3D 11 |
 | `render::images` | PNG and BC7 `.dds` files | DirectXTex; vcpkg feature `images` |
-| game layer | engine objects to core meshes and materials | your CommonLib; **in progress** |
+| game layer | engine objects to core meshes and materials | your CommonLib |
 
 The game layer ships as source and is compiled against your own CommonLib, so there is never a
-second one. Planned for it, in `render/game/`:
+second one. **It has not run in the game yet**, only its parts that need no game are tested.
 
-- `render::game::Capture` copies a model's data on the game thread. `render::Decode`, in the
-  core, turns the copy into geometry and materials on any thread.
+- `render::game::Capture` copies a model's data on the game thread, a bit each frame.
+  `render::Decode`, in the core, turns the copy into geometry and materials on any thread.
 - `render::game::Device()` and `Context()` return the game's device and context as the global
   `ID3D11Device` and `ID3D11DeviceContext`, which this library takes. Newer CommonLib versions
   return types of their own (`REX::W32::ID3D11Device`), which don't convert without a cast.
-
-Until they are there, a plugin fills `render::Geometry` and `render::Material` itself.
+- `render::game::TryRendererLock` guards the immediate context outside the render thread.
 
 ## Use
 
@@ -44,7 +43,7 @@ to your `vcpkg.json`, without `features` if you don't write files:
 ```cmake
 find_package(skyrim-render-core CONFIG REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE render::core render::images)
-render_core_add_game_layer(${PROJECT_NAME} COMMONLIB CommonLibSSE)  # once it exists
+render_core_add_game_layer(${PROJECT_NAME} COMMONLIB CommonLibSSE)  # optional
 ```
 
 `COMMONLIB` takes the name of the CommonLib target in your project.
@@ -92,16 +91,36 @@ render::Image Picture(const render::PrivateDevice& a_gpu, std::span<const render
 		 .transparent = true,
 	};
 	render::Image image;
-	if (renderer.Draw(context, scene, surface)) {
-		readback.Copy(context, surface);
+	if (renderer.Draw(context, scene, surface) && readback.Copy(context, surface)) {
 		(void)readback.Read(context, image);  // waits for the GPU: only on a private device
 	}
 	return image;
 }
 ```
 
-A mesh comes from `render::Geometry::Build()` and `render::Upload()`, a private device from
-`render::PrivateDevice::Create()`. With `render::images`, the picture becomes files:
+A private device comes from `render::PrivateDevice::Create()`, a mesh from vertices of your own
+with `render::Geometry::Build()` and `render::Upload()`, or from an object of the game:
+
+```cpp
+#include <render/game/Capture.h>
+
+std::vector<render::Mesh> TakeMeshes(render::game::Capture& a_capture)  // once a frame, on the game thread
+{
+	std::vector<render::Mesh> meshes;
+	if (a_capture.Step() == render::Progress::kDone) {
+		for (const auto& shape : a_capture.Take()) {
+			if (const auto decoded = render::Decode(shape)) {
+				if (auto mesh = render::Upload(render::game::Device(), *decoded)) {
+					meshes.push_back(std::move(*mesh));
+				}
+			}
+		}
+	}
+	return meshes;
+}
+```
+
+With `render::images`, the picture becomes files:
 
 ```cpp
 render::WriteFile(folder / "model.png", render::EncodePNG(image).value()).value();
@@ -119,10 +138,10 @@ const auto recording = recorder.Finish().value();
 
 // Render thread, once a frame until it is accepted
 render::Submitter submitter;  // keep it: it knows what the GPU still works on
-if (submitter.TrySubmit(immediate, recording) == render::Progress::kDone) {
-	// Submitted, not finished. Poll() says when the GPU is through.
-	ImGui::Image(reinterpret_cast<ImTextureID>(surface.View()), size);
-}
+const bool submitted = submitter.TrySubmit(immediate, recording) == render::Progress::kDone;
+
+// Every frame
+ImGui::Image(reinterpret_cast<ImTextureID>(surface.View()), size);
 ```
 
 `Surface::CopyTo()` puts the picture into a texture that Scaleform shows. To draw straight on
@@ -130,7 +149,7 @@ the game's immediate context, wrap `Draw()` in a `render::StateGuard`.
 
 ## Known limits
 
-- The game layer is not finished, see above.
+- Unskinned shapes whose vertices the game keeps on the GPU only are left out and reported.
 - Model space normals are turned by one rotation per mesh. On a posed body, whose limbs turn
   by themselves, their light is only approximately right.
 - Decals have no depth bias yet, so a shape that lies exactly on another one may flicker.
@@ -154,6 +173,9 @@ This builds in `build/`. For another folder or generator, add a preset that inhe
 [tests/consumer](tests/consumer) is a project of its own that uses the library as a plugin
 does. It takes the package, or the checkout in `RENDER_CORE_SOURCE_DIR`; with
 `COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib.
+
+[tests/plugin](tests/plugin) is an SKSE plugin that tries it in the game: F10 renders the
+reference selected in the console, or the player, to `Data/SKSE/Plugins/RenderCoreTest`.
 
 [docs/INTERFACE.md](docs/INTERFACE.md) has the ground rules and conventions.
 

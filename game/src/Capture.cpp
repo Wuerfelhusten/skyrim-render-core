@@ -57,32 +57,6 @@ namespace render::game
 
 		CRITICAL_SECTION* Native(REX::W32::CRITICAL_SECTION& a_section) { return reinterpret_cast<CRITICAL_SECTION*>(&a_section); }
 
-		// Keeps the render thread off the buffers. Never waits for it.
-		class RendererLock
-		{
-		public:
-			RendererLock()
-			{
-				auto* const renderer = RE::BSGraphics::Renderer::GetSingleton();
-				if (renderer && TryEnterCriticalSection(Native(renderer->GetLock()))) {
-					section = Native(renderer->GetLock());
-				}
-			}
-			~RendererLock()
-			{
-				if (section) {
-					LeaveCriticalSection(section);
-				}
-			}
-			RendererLock(const RendererLock&) = delete;
-			RendererLock& operator=(const RendererLock&) = delete;
-			explicit      operator bool() const { return section != nullptr; }
-
-		private:
-			// members
-			CRITICAL_SECTION* section = nullptr;
-		};
-
 		Transform Convert(const RE::NiTransform& a_transform)
 		{
 			const auto& r = a_transform.rotate.entry;
@@ -639,18 +613,6 @@ namespace render::game
 		}
 	}
 
-	ID3D11Device* Device()
-	{
-		auto* const renderer = RE::BSGraphics::Renderer::GetSingleton();
-		return renderer ? reinterpret_cast<ID3D11Device*>(renderer->GetRuntimeData().forwarder) : nullptr;
-	}
-
-	ID3D11DeviceContext* Context()
-	{
-		auto* const renderer = RE::BSGraphics::Renderer::GetSingleton();
-		return renderer ? reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context) : nullptr;
-	}
-
 	struct Capture::State
 	{
 		struct Node
@@ -894,7 +856,8 @@ namespace render::game
 		if (s.result) {
 			return *s.result;
 		}
-		const RendererLock lock;
+		// Keeps the render thread off the buffers.
+		const TryRendererLock lock;
 		if (!lock) {
 			return Progress::kBusy;
 		}

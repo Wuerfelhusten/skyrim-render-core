@@ -16,8 +16,7 @@ render::Image Picture(const render::PrivateDevice& a_gpu, std::span<const render
 		 .transparent = true,
 	};
 	render::Image image;
-	if (renderer.Draw(context, scene, surface)) {
-		readback.Copy(context, surface);
+	if (renderer.Draw(context, scene, surface) && readback.Copy(context, surface)) {
 		(void)readback.Read(context, image);  // waits for the GPU: only on a private device
 	}
 	return image;

@@ -1,6 +1,7 @@
 #pragma once
 #include "render/Async.h"
 #include "render/Decode.h"
+#include "render/game/Game.h"
 
 #include <chrono>
 #include <cstddef>
@@ -8,8 +9,6 @@
 #include <string>
 #include <vector>
 
-struct ID3D11Device;
-struct ID3D11DeviceContext;
 namespace RE
 {
 	class NiAVObject;
@@ -37,11 +36,6 @@ namespace RE
 // GPU only, as reading them back would wait for it, and anything that is no triangle shape.
 namespace render::game
 {
-	// The game's own, as the types the rest of the library takes. Null before the game has created
-	// them. Use the context on the render thread or under the renderer lock only.
-	[[nodiscard]] ID3D11Device*        Device();
-	[[nodiscard]] ID3D11DeviceContext* Context();
-
 	struct CaptureOptions
 	{
 		std::chrono::microseconds budget{ 2000 };            // a step ends once it took this long, but takes a shape at least

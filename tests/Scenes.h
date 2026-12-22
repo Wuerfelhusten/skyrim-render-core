@@ -84,7 +84,8 @@ namespace scenes
 	{
 		render::Mesh mesh;
 		static_cast<render::Material&>(mesh) = a_look;
-		Require(render::Upload(a_device, a_shape.vertices, a_shape.indices, mesh), "test mesh");
+		const auto geometry = render::Geometry::Build(std::move(a_shape.vertices), std::move(a_shape.indices));
+		Require(geometry && render::Upload(a_device, *geometry, mesh), "test mesh");
 		return mesh;
 	}
 

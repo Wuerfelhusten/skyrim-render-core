@@ -125,35 +125,56 @@ namespace render
 		return judged > 0 && agree * 10 >= judged * 9;
 	}
 
-	bool Upload(ID3D11Device* a_device, std::vector<Vertex>& a_vertices, const std::vector<std::uint32_t>& a_indices, Mesh& a_out)
+	std::optional<Geometry> Geometry::Build(std::vector<Vertex> a_vertices, std::vector<std::uint32_t> a_indices)
 	{
-		if (!a_device || a_vertices.empty() || a_indices.empty() || std::ranges::max(a_indices) >= a_vertices.size()) {
-			return false;
+		if (a_vertices.empty() || a_indices.size() < 3 || a_indices.size() % 3 || std::ranges::max(a_indices) >= a_vertices.size()) {
+			return std::nullopt;
 		}
-		a_out.windingFront = WindingMatchesNormals(a_vertices, a_indices);
-		FillMissingNormals(a_vertices, a_indices);
-		a_out.min = a_out.max = { a_vertices[0].px, a_vertices[0].py, a_vertices[0].pz };
+		Geometry result;
+		result.min = result.max = { a_vertices[0].px, a_vertices[0].py, a_vertices[0].pz };
 		for (const auto& v : a_vertices) {
-			const float p[]{ v.px, v.py, v.pz };
+			const float position[]{ v.px, v.py, v.pz };
 			for (int i = 0; i < 3; ++i) {
-				a_out.min[i] = std::min(a_out.min[i], p[i]);
-				a_out.max[i] = std::max(a_out.max[i], p[i]);
+				// Written so that NaN fails.
+				if (!(std::abs(position[i]) <= MAX_COORDINATE)) {
+					return std::nullopt;
+				}
+				result.min[i] = std::min(result.min[i], position[i]);
+				result.max[i] = std::max(result.max[i], position[i]);
 			}
 		}
-		a_out.hasBounds = true;
+		result.windingFront = WindingMatchesNormals(a_vertices, a_indices);
+		FillMissingNormals(a_vertices, a_indices);
+		result.vertices = std::move(a_vertices);
+		result.indices = std::move(a_indices);
+		return result;
+	}
 
-		D3D11_BUFFER_DESC      desc{ static_cast<UINT>(a_vertices.size() * sizeof(Vertex)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER };
-		D3D11_SUBRESOURCE_DATA data{ a_vertices.data() };
-		if (FAILED(a_device->CreateBuffer(&desc, &data, a_out.vertexBuffer.Put()))) {
+	bool Upload(ID3D11Device* a_device, const Geometry& a_geometry, Mesh& a_out)
+	{
+		if (!a_device || a_geometry.vertices.empty() || a_geometry.indices.empty()) {
 			return false;
 		}
-		desc = { static_cast<UINT>(a_indices.size() * sizeof(std::uint32_t)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_INDEX_BUFFER };
-		data = { a_indices.data() };
-		if (FAILED(a_device->CreateBuffer(&desc, &data, a_out.indexBuffer.Put()))) {
+		Ref<ID3D11Buffer>      vertices;
+		Ref<ID3D11Buffer>      indices;
+		D3D11_BUFFER_DESC      desc{ static_cast<UINT>(a_geometry.vertices.size() * sizeof(Vertex)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER };
+		D3D11_SUBRESOURCE_DATA data{ a_geometry.vertices.data() };
+		if (FAILED(a_device->CreateBuffer(&desc, &data, vertices.Put()))) {
 			return false;
 		}
-		a_out.indexCount = static_cast<std::uint32_t>(a_indices.size());
+		desc = { static_cast<UINT>(a_geometry.indices.size() * sizeof(std::uint32_t)), D3D11_USAGE_IMMUTABLE, D3D11_BIND_INDEX_BUFFER };
+		data = { a_geometry.indices.data() };
+		if (FAILED(a_device->CreateBuffer(&desc, &data, indices.Put()))) {
+			return false;
+		}
+		a_out.vertexBuffer = std::move(vertices);
+		a_out.indexBuffer = std::move(indices);
+		a_out.indexCount = static_cast<std::uint32_t>(a_geometry.indices.size());
 		a_out.plain = false;
+		a_out.windingFront = a_geometry.windingFront;
+		a_out.min = a_geometry.min;
+		a_out.max = a_geometry.max;
+		a_out.hasBounds = true;
 		return true;
 	}
 }

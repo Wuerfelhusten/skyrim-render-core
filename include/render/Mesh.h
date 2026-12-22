@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 struct ID3D11Buffer;
@@ -83,7 +84,26 @@ namespace render
 	void FillMissingNormals(std::vector<Vertex>& a_vertices, const std::vector<std::uint32_t>& a_indices);
 	// Whether the stored normals face the way the triangles are wound, nearly everywhere.
 	[[nodiscard]] bool WindingMatchesNormals(const std::vector<Vertex>& a_vertices, const std::vector<std::uint32_t>& a_indices);
-	// Fills missing normals, then sets a_out's buffers, winding and bounds. False if there is
-	// nothing to draw or the device refuses.
-	[[nodiscard]] bool Upload(ID3D11Device* a_device, std::vector<Vertex>& a_vertices, const std::vector<std::uint32_t>& a_indices, Mesh& a_out);
+	// A shape ready for the GPU: checked, with normals, winding and bounds. Needs no device, so
+	// it can be built and tested anywhere.
+	struct Geometry
+	{
+		static constexpr float MAX_COORDINATE = 1e6f;
+
+		// Judges the winding by the stored normals before it fills the missing ones. Empty if there
+		// is no triangle, an index is past the vertices, or a position is not finite or too far out:
+		// skip that shape, as one such vertex would spoil the framing of all of them.
+		[[nodiscard]] static std::optional<Geometry> Build(std::vector<Vertex> a_vertices, std::vector<std::uint32_t> a_indices);
+
+		// members
+		std::vector<Vertex>        vertices;
+		std::vector<std::uint32_t> indices;
+		bool                       windingFront = false;
+		std::array<float, 3>       min{};
+		std::array<float, 3>       max{};
+	};
+
+	// Creates the buffers and sets everything in a_out but its material. Any thread, as a device
+	// is free-threaded. a_out is unchanged on failure.
+	[[nodiscard]] bool Upload(ID3D11Device* a_device, const Geometry& a_geometry, Mesh& a_out);
 }

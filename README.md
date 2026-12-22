@@ -32,10 +32,10 @@ Needs Visual Studio with C++23 (`std::expected`), CMake 3.25 or newer and x64.
 
 ### From vcpkg
 
-The port comes from a private registry; [docs/PUBLISHING.md](docs/PUBLISHING.md) describes it
-and the `vcpkg-configuration.json` your project needs. Everyone who builds needs read access to
-both repositories. Then add the library to your `vcpkg.json`, without `features` if you don't
-write files:
+**Not published yet**; until then use a checkout. The port will come from a private registry.
+[docs/PUBLISHING.md](docs/PUBLISHING.md) describes it and the `vcpkg-configuration.json` your
+project needs. Everyone who builds needs read access to both repositories. Then add the library
+to your `vcpkg.json`, without `features` if you don't write files:
 
 ```json
 "dependencies": [{ "name": "skyrim-render-core", "features": ["images"] }]

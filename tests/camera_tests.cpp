@@ -1,6 +1,4 @@
 #include "render/Camera.h"
-#include "render/Material.h"
-#include "render/Mesh.h"
 
 #include <cmath>
 #include <iostream>
@@ -22,7 +20,7 @@ namespace
 	XMFLOAT3 Project(const render::View& a_view, FXMVECTOR a_point)
 	{
 		XMFLOAT3 out;
-		XMStoreFloat3(&out, XMVector3TransformCoord(a_point, XMLoadFloat4x4(&a_view.view) * XMLoadFloat4x4(&a_view.projection)));
+		XMStoreFloat3(&out, XMVector3TransformCoord(a_point, XMLoadFloat4x4(&a_view.viewProj)));
 		return out;
 	}
 }
@@ -57,7 +55,7 @@ int main()
 		const auto zoomed = Project(render::Frame(box, { .projection = projection, .zoom = 2.f }), point);
 		Check(std::abs(zoomed.y - 2.f * Project(front, point).y) < 1e-3f, "zoom 2 doubles the size");
 		const auto empty = render::Frame({}, { .projection = projection });
-		Check(std::isfinite(empty.projection._11) && std::isfinite(empty.eye.y), "empty bounds stay finite");
+		Check(std::isfinite(empty.viewProj._11) && std::isfinite(empty.eye.y), "empty bounds stay finite");
 	}
 	if (!failures) {
 		std::cout << "camera cases passed\n";

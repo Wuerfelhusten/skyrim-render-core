@@ -1,6 +1,39 @@
 {
+  "$comment": "CMakeLists.txt picks the features from its options.",
   "name": "render-core-consumer",
   "version-string": "0",
   "builtin-baseline": "af839a44c17a927468f35c7a65e200aeba337da4",
-  "dependencies": ["skyrim-render-core"]
+  "features": {
+    "game": {
+      "description": "What CommonLib needs",
+      "dependencies": [
+        "directxtk",
+        "rapidcsv",
+        "spdlog"
+      ]
+    },
+    "package": {
+      "description": "The library from vcpkg",
+      "dependencies": [
+        "skyrim-render-core"
+      ]
+    },
+    "package-images": {
+      "description": "The library from vcpkg, with render::images",
+      "dependencies": [
+        {
+          "name": "skyrim-render-core",
+          "features": [
+            "images"
+          ]
+        }
+      ]
+    },
+    "source-images": {
+      "description": "What render::images needs when a checkout is built",
+      "dependencies": [
+        "directxtex"
+      ]
+    }
+  }
 }

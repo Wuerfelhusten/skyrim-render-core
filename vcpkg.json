@@ -3,5 +3,7 @@
   "name": "skyrim-render-core-dev",
   "version-string": "0",
   "builtin-baseline": "af839a44c17a927468f35c7a65e200aeba337da4",
-  "dependencies": ["directxtex"]
+  "dependencies": [
+    "directxtex"
+  ]
 }

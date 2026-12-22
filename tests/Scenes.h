@@ -11,6 +11,7 @@
 #include <functional>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace scenes
@@ -74,6 +75,15 @@ namespace scenes
 		return out;
 	}
 
+	// For exact colours: Ball() gives every vertex a colour of its own.
+	inline Shape White(Shape a_shape)
+	{
+		for (auto& v : a_shape.vertices) {
+			v.r = v.g = v.b = v.a = 1.0f;
+		}
+		return a_shape;
+	}
+
 	struct Scene
 	{
 		std::string               name;
@@ -86,6 +96,24 @@ namespace scenes
 		static_cast<render::Material&>(mesh) = a_look;
 		const auto geometry = render::Geometry::Build(std::move(a_shape.vertices), std::move(a_shape.indices));
 		Require(geometry && render::Upload(a_device, *geometry, mesh), "test mesh");
+		return mesh;
+	}
+
+	// As a caller's own vertices come: 32 bytes each, without the colour.
+	inline render::Mesh UploadPlain(ID3D11Device* a_device, const Shape& a_shape, const render::Material& a_look = {}, bool a_bounds = true)
+	{
+		constexpr std::size_t  SIZE = offsetof(render::Vertex, r);
+		auto                   mesh = Upload(a_device, a_shape, a_look);
+		std::vector<std::byte> bytes;
+		for (const auto& v : a_shape.vertices) {
+			const auto* first = reinterpret_cast<const std::byte*>(&v);
+			bytes.insert(bytes.end(), first, first + SIZE);
+		}
+		const D3D11_BUFFER_DESC      desc{ static_cast<UINT>(bytes.size()), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER };
+		const D3D11_SUBRESOURCE_DATA data{ bytes.data() };
+		Require(SUCCEEDED(a_device->CreateBuffer(&desc, &data, mesh.vertexBuffer.Put())), "plain vertices");
+		mesh.plain = true;
+		mesh.hasBounds = a_bounds;
 		return mesh;
 	}
 
@@ -132,6 +160,17 @@ namespace scenes
 		render::Material shine = glass;
 		shine.additive = true;
 		out.push_back({ "several, sorted", { Upload(a_device, Ball(8, { 0, 12, 0 }), glass), Upload(a_device, Ball(10), solid), Upload(a_device, Ball(8, { 6, -14, 4 }), glass), Upload(a_device, Ball(9, { -8, 4, 6 }), shine) } });
+
+		render::Material hair = solid;
+		hair.hasTint = hair.vertexAlpha = true;
+		hair.tint = { 0.5f, 0.3f, 0.1f };
+		out.push_back({ "plain", { UploadPlain(a_device, Ball(20), solid) } });
+		out.push_back({ "plain hair", { UploadPlain(a_device, Ball(20), hair) } });
+		out.push_back({ "plain, blended without bounds", { Upload(a_device, Ball(10), solid), UploadPlain(a_device, Ball(8, { 0, 12, 0 }), glass, false), UploadPlain(a_device, Ball(8, { 6, -14, 4 }), shine, false), UploadPlain(a_device, Ball(9, { 0, 16, 2 }), glass, false) } });
+		// Below a radius of 1 the camera stops coming closer.
+		out.push_back({ "tiny", { Upload(a_device, Ball(0.4f), solid) } });
+		out.push_back({ "small, blended", { Upload(a_device, Ball(0.8f), glass), Upload(a_device, Ball(0.4f), solid) } });
+		out.push_back({ "huge", { Upload(a_device, Ball(900), glass), Upload(a_device, Ball(880), solid) } });
 		return out;
 	}
 }

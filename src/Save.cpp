@@ -5,8 +5,7 @@
 #include <DirectXTex.h>
 #include <objbase.h>
 
-#include <atomic>
-#include <fstream>
+#include <limits>
 
 namespace render
 {
@@ -84,27 +83,23 @@ namespace render
 
 	std::expected<void, std::string> WriteFile(const std::filesystem::path& a_path, const std::vector<std::byte>& a_bytes)
 	{
-		static std::atomic<std::uint32_t> counter = 0;
-
-		std::error_code error;
+		if (a_bytes.size() > std::numeric_limits<DWORD>::max()) {
+			return std::unexpected("File: too large");
+		}
 		if (a_path.has_parent_path()) {
-			std::filesystem::create_directories(a_path.parent_path(), error);
+			std::error_code ignored;  // opening the file reports it
+			std::filesystem::create_directories(a_path.parent_path(), ignored);
 		}
-		auto temporary = a_path;
-		temporary += std::format(".{}.{}.tmp", GetCurrentProcessId(), counter++);
-		{
-			std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-			file.write(reinterpret_cast<const char*>(a_bytes.data()), static_cast<std::streamsize>(a_bytes.size()));
-			file.close();
-			if (!file) {
-				std::filesystem::remove(temporary, error);
-				return std::unexpected("File: could not write");
-			}
+		const auto file = CreateFileW(a_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE) {
+			return std::unexpected(std::format("File: could not open (error {})", GetLastError()));
 		}
-		if (!MoveFileExW(temporary.c_str(), a_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-			const auto code = GetLastError();
-			std::filesystem::remove(temporary, error);
-			return std::unexpected(std::format("File: could not replace the target (error {})", code));
+		DWORD      written = 0;
+		const bool complete = ::WriteFile(file, a_bytes.data(), static_cast<DWORD>(a_bytes.size()), &written, nullptr) && written == a_bytes.size() && FlushFileBuffers(file);
+		const auto code = GetLastError();
+		if (!CloseHandle(file) || !complete) {
+			DeleteFileW(a_path.c_str());
+			return std::unexpected(std::format("File: could not write (error {})", code));
 		}
 		return {};
 	}

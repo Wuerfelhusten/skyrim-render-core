@@ -2,10 +2,31 @@
   "name": "skyrim-render-core",
   "version-semver": "0.1.0",
   "description": "UI-agnostic offscreen Direct3D 11 model renderer for Skyrim SKSE plugins",
+  "homepage": "https://github.com/Wuerfelhusten/skyrim-render-core",
   "license": "GPL-3.0-only",
   "supports": "windows & x64",
   "dependencies": [
-    { "name": "vcpkg-cmake", "host": true },
-    { "name": "vcpkg-cmake-config", "host": true }
-  ]
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "features": {
+    "images": {
+      "description": "render::images: PNG and BC7 files",
+      "dependencies": [
+        {
+          "name": "directxtex",
+          "default-features": false,
+          "features": [
+            "dx11"
+          ]
+        }
+      ]
+    }
+  }
 }

@@ -52,7 +52,7 @@ if(RENDER_CORE_INSTALL)
     else()
         install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} PATTERN Save.h EXCLUDE)
     endif()
-    install(DIRECTORY game/ DESTINATION ${RENDER_CORE_SHARE}/game)
+    install(DIRECTORY game/ DESTINATION ${RENDER_CORE_SHARE}/game OPTIONAL)
     install(EXPORT skyrim-render-coreTargets NAMESPACE render:: DESTINATION ${RENDER_CORE_SHARE})
     configure_package_config_file(cmake/skyrim-render-coreConfig.cmake.in skyrim-render-coreConfig.cmake
         INSTALL_DESTINATION ${RENDER_CORE_SHARE} PATH_VARS CMAKE_INSTALL_DATADIR)

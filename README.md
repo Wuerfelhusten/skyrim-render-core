@@ -1,36 +1,146 @@
 # skyrim-render-core
 
 An offscreen Direct3D 11 model renderer for SKSE plugins: thumbnails, previews and live 3D
-views. It is compiled into each plugin, so players install nothing extra, and it is not tied
-to a UI: the result is a texture for ImGui, Scaleform or a file.
+views. Each plugin compiles it in, so players install nothing extra. It is not tied to a UI:
+the result is a texture for ImGui or Scaleform, or a file.
 
-> **Status: scaffold.** Data types and camera framing exist. Nothing is drawn yet. The
-> planned interface is in [docs/INTERFACE.md](docs/INTERFACE.md).
+It started as the model renderer of [FUCK](https://github.com/Fuzzlesz/FUCK), see
+[NOTICE.md](NOTICE.md).
 
-| Part | Contents | Needs |
+## What works
+
+| Target | Contents | Needs |
 |---|---|---|
-| `render::core` | mesh, material, camera; later device, shaders, output | Direct3D 11 |
-| game layer | engine objects → core types | your CommonLib |
+| `render::core` | camera, light, model shader, supersampled surfaces with alpha, private devices, recording and reading back without waiting, state guard | Direct3D 11 |
+| `render::images` | PNG and BC7 `.dds` files | DirectXTex; vcpkg feature `images` |
+| game layer | engine objects to core meshes and materials | your CommonLib; **in progress** |
+
+The game layer ships as source and is compiled against your own CommonLib, so there is never a
+second one. Planned for it, in `render/game/`:
+
+- `render::game::Capture` copies a model's data on the game thread. `render::Decode`, in the
+  core, turns the copy into geometry and materials on any thread.
+- `render::game::Device()` and `Context()` return the game's device and context as the global
+  `ID3D11Device` and `ID3D11DeviceContext`, which this library takes. Newer CommonLib versions
+  return types of their own (`REX::W32::ID3D11Device`), which don't convert without a cast.
+
+Until they are there, a plugin fills `render::Geometry` and `render::Material` itself.
 
 ## Use
 
-With vcpkg (until a registry exists, `ports/` is an overlay), add `skyrim-render-core` to your
-`vcpkg.json`, then:
+Needs Visual Studio with C++23 (`std::expected`), CMake 3.25 or newer and x64.
+
+### From vcpkg
+
+The port comes from a private registry; [docs/PUBLISHING.md](docs/PUBLISHING.md) describes it
+and the `vcpkg-configuration.json` your project needs. Everyone who builds needs read access to
+both repositories. Then add the library to your `vcpkg.json`, without `features` if you don't
+write files:
+
+```json
+"dependencies": [{ "name": "skyrim-render-core", "features": ["images"] }]
+```
 
 ```cmake
 find_package(skyrim-render-core CONFIG REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE render::core)
-render_core_add_game_layer(${PROJECT_NAME} COMMONLIB CommonLibSSE)  # optional
+target_link_libraries(${PROJECT_NAME} PRIVATE render::core render::images)
+render_core_add_game_layer(${PROJECT_NAME} COMMONLIB CommonLibSSE)  # once it exists
 ```
 
-`COMMONLIB` is the name of the CommonLib target in your project. The game layer ships as
-source and is compiled against it, so there is never a second CommonLib.
+`COMMONLIB` takes the name of the CommonLib target in your project.
 
-To work on the library from inside a plugin, or to use it as a submodule, replace
-`find_package` with `add_subdirectory(<checkout>)`. The targets and the function are the same;
-`tests/consumer` shows both.
+### From a checkout or a submodule
 
-## Build and test
+This is also the way to work on the library from inside a plugin.
+
+```cmake
+set(RENDER_CORE_IMAGES ON)  # optional, needs directxtex in your vcpkg.json
+add_subdirectory(extern/skyrim-render-core)
+```
+
+instead of `find_package`; the rest stays the same. Tests and install rules are off in a
+subdirectory.
+
+`ports/` can also be used as a vcpkg overlay that builds the checkout it lies in. vcpkg looks
+only at the port's own files, so after a change to the sources it **silently reuses the old
+build** until the port or its version changes. Use it to test the packaging, not to develop.
+
+## Example
+
+Error handling is shortened: `value()` throws if a step failed. The functions are compiled in
+[tests/consumer](tests/consumer).
+
+A picture, on a device apart from the game's:
+
+```cpp
+#include <render/Async.h>
+#include <render/Device.h>
+
+render::Image Picture(const render::PrivateDevice& a_gpu, std::span<const render::Mesh> a_meshes)
+{
+	auto* const device = a_gpu.device.Get();
+	auto* const context = a_gpu.context.Get();
+	const auto  renderer = render::Renderer::Create(device).value();
+	auto        surface = render::Surface::Create(device, 256, 256).value();
+	auto        readback = render::Readback::Create(surface).value();
+
+	const render::Camera camera{ .yaw = 25.0f, .pitch = 10.0f };
+	const render::Scene  scene{
+		 .meshes = a_meshes,
+		 .view = render::Frame(render::BoundsOf(a_meshes).value(), camera),
+		 .light = render::StudioLight(camera),
+		 .transparent = true,
+	};
+	render::Image image;
+	if (renderer.Draw(context, scene, surface)) {
+		readback.Copy(context, surface);
+		(void)readback.Read(context, image);  // waits for the GPU: only on a private device
+	}
+	return image;
+}
+```
+
+A mesh comes from `render::Geometry::Build()` and `render::Upload()`, a private device from
+`render::PrivateDevice::Create()`. With `render::images`, the picture becomes files:
+
+```cpp
+render::WriteFile(folder / "model.png", render::EncodePNG(image).value()).value();
+render::WriteFile(folder / "model.dds", render::EncodeBC7(image).value()).value();
+```
+
+In a live view on the game's device nothing may wait. Record on any thread, submit on the
+render thread, and show the surface:
+
+```cpp
+// Any thread
+auto recorder = render::Recorder::Create(device).value();
+renderer.Draw(recorder.Context(), scene, surface);
+const auto recording = recorder.Finish().value();
+
+// Render thread, once a frame until it is accepted
+render::Submitter submitter;  // keep it: it knows what the GPU still works on
+if (submitter.TrySubmit(immediate, recording) == render::Progress::kDone) {
+	// Submitted, not finished. Poll() says when the GPU is through.
+	ImGui::Image(reinterpret_cast<ImTextureID>(surface.View()), size);
+}
+```
+
+`Surface::CopyTo()` puts the picture into a texture that Scaleform shows. To draw straight on
+the game's immediate context, wrap `Draw()` in a `render::StateGuard`.
+
+## Known limits
+
+- The game layer is not finished, see above.
+- Model space normals are turned by one rotation per mesh. On a posed body, whose limbs turn
+  by themselves, their light is only approximately right.
+- Decals have no depth bias yet, so a shape that lies exactly on another one may flicker.
+- Textures and buffers belong to one device. The game's can't be drawn on a private device.
+- A BC7 file needs a width and height that are multiples of 4, and has no mips.
+- Only static libraries, for Windows on x64.
+
+## Development
+
+With `VCPKG_ROOT` set:
 
 ```
 cmake --preset default
@@ -38,6 +148,17 @@ cmake --build --preset default
 ctest --preset default
 ```
 
-## License
+This builds in `build/`. For another folder or generator, add a preset that inherits `base` to
+`CMakeUserPresets.json`, which git ignores.
 
-GPL-3.0, see [LICENSE](LICENSE).
+[tests/consumer](tests/consumer) is a project of its own that uses the library as a plugin
+does. It takes the package, or the checkout in `RENDER_CORE_SOURCE_DIR`; with
+`COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib.
+
+[docs/INTERFACE.md](docs/INTERFACE.md) has the ground rules and conventions.
+
+## Licence
+
+GPL-3.0 ([LICENSE](LICENSE)) with additional permissions in [EXCEPTIONS.md](EXCEPTIONS.md),
+which allow linking with the game and with modding libraries. Origins are in
+[NOTICE.md](NOTICE.md).

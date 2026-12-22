@@ -1,7 +1,6 @@
 #include "examples.h"
 
-// The README's live view. Compiled only:
-// tests/flow_tests.cpp runs it.
+// The README's live view. Only compiled here, tests/flow_tests.cpp runs the same calls.
 bool RecordAndSubmit(ID3D11Device* a_device, ID3D11DeviceContext* a_immediate, const render::Renderer& a_renderer,
                      const render::Scene& a_scene, render::Surface& a_surface)
 {

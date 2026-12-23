@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 set(RENDER_CORE_SOURCE_DIR "" CACHE PATH "Checkout to build instead of the vcpkg package")
 set(COMMONLIB_SOURCE_DIR "" CACHE PATH "CommonLib checkout; also compiles the game layer")
 option(RENDER_CORE_IMAGES "Use render::images too" ON)
-option(COMMONLIB_ALL_RUNTIMES "Compile the game layer for SE and VR too" OFF)
+option(COMMONLIB_ALL_RUNTIMES "Compile the game layer for SE and VR too (NG only)" OFF)
 
 # Before project(), as vcpkg installs during it.
 if(NOT RENDER_CORE_SOURCE_DIR)
@@ -14,7 +14,14 @@ if(NOT RENDER_CORE_SOURCE_DIR)
 elseif(RENDER_CORE_IMAGES)
     list(APPEND VCPKG_MANIFEST_FEATURES source-images)
 endif()
-if(COMMONLIB_SOURCE_DIR)
+# powerof3's CommonLibSSE brings the port of a package that it needs. It builds for SE, or for AE
+# with its own option SKYRIM_SUPPORT_AE.
+# vcpkg keeps the list in the cache, so the entry of the last run goes first.
+list(FILTER VCPKG_OVERLAY_PORTS EXCLUDE REGEX "/cmake/ports$")
+if(COMMONLIB_SOURCE_DIR AND EXISTS "${COMMONLIB_SOURCE_DIR}/cmake/ports/commonlib-shared")
+    list(APPEND VCPKG_OVERLAY_PORTS "${COMMONLIB_SOURCE_DIR}/cmake/ports")
+    list(APPEND VCPKG_MANIFEST_FEATURES game-po3)
+elseif(COMMONLIB_SOURCE_DIR)
     list(APPEND VCPKG_MANIFEST_FEATURES game)
 endif()
 

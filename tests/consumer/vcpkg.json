@@ -12,6 +12,13 @@
         "spdlog"
       ]
     },
+    "game-po3": {
+      "description": "What powerof3's CommonLib needs",
+      "dependencies": [
+        "commonlib-shared",
+        "spdlog"
+      ]
+    },
     "package": {
       "description": "The library from vcpkg",
       "dependencies": [

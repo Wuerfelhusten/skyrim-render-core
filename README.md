@@ -17,6 +17,14 @@ It started as the model renderer of [FUCK](https://github.com/Fuzzlesz/FUCK), se
 
 The game layer ships as source and is compiled against your own CommonLib, so there is never a
 second one. **It has not run in the game yet**, only its parts that need no game are tested.
+Both CommonLib families work, and it finds out by itself which one it gets:
+
+| CommonLib | One DLL runs on |
+|---|---|
+| [alandtse/CommonLibVR](https://github.com/alandtse/CommonLibVR), branch `ng` | SE, AE and VR, as you configure it |
+| [powerof3/CommonLibSSE](https://github.com/powerof3/CommonLibSSE), branch `dev` | SE, or AE from 1.6.1130 with `SKYRIM_SUPPORT_AE`; no VR |
+
+`render::core` and `render::images` need no CommonLib at all.
 
 - `render::game::Capture` copies a model's data on the game thread, a bit each frame.
   `render::Decode`, in the core, turns the copy into geometry and materials on any thread.
@@ -177,8 +185,18 @@ This builds in `build/`. For another folder or generator, add a preset that inhe
 
 [tests/consumer](tests/consumer) is a project of its own that uses the library as a plugin
 does. It takes the package, or the checkout in `RENDER_CORE_SOURCE_DIR`; with
-`COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib,
-and with `COMMONLIB_ALL_RUNTIMES` for SE and VR too; do that before a release.
+`COMMONLIB_SOURCE_DIR` it also compiles the headers and the game layer against that CommonLib.
+Before a release, and after every change to the game layer, build all four:
+
+| `COMMONLIB_SOURCE_DIR` | Option | Compiles for |
+|---|---|---|
+| alandtse's | | AE |
+| alandtse's | `COMMONLIB_ALL_RUNTIMES=ON` | SE, AE and VR in one |
+| powerof3's | | SE |
+| powerof3's | `SKYRIM_SUPPORT_AE=ON` | AE |
+
+What differs between the two is in [game/src/Compat.h](game/src/Compat.h), and only there.
+Last checked with powerof3's commit `d14ec16`.
 
 [tests/plugin](tests/plugin) is an SKSE plugin that tries it in the game: F10 renders the
 reference selected in the console, or the player, to `Data/SKSE/Plugins/RenderCoreTest`.

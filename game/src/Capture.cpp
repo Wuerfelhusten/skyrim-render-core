@@ -2,6 +2,7 @@
 
 #include <RE/Skyrim.h>
 
+#include "Compat.h"
 #include "Guard.h"
 
 #include <d3d11.h>
@@ -121,10 +122,10 @@ namespace render::game
 				a_out.name.Read(a_shape->name.c_str());
 				a_out.local = a_shape->local;
 				a_out.world = a_shape->world;
-				a_out.vertices = a_shape->GetTrishapeRuntimeData().vertexCount;
+				a_out.vertices = compat::ShapeData(a_shape).vertexCount;
 				a_out.dynamic = a_shape->AsDynamicTriShape();
 
-				const auto& geometry = a_shape->GetGeometryRuntimeData();
+				const auto& geometry = compat::GeometryData(a_shape);
 				auto* const skin = geometry.skinInstance.get();
 				auto* const partition = skin ? skin->skinPartition.get() : nullptr;
 				if (partition && partition->numPartitions) {
@@ -134,7 +135,7 @@ namespace render::game
 					a_out.partitionVertices = partition->vertexCount;
 					a_out.skinData = skin->skinData.get();
 					if (a_out.skinData) {
-						a_out.bones = a_out.skinData->GetBoneCount();
+						a_out.bones = compat::BoneCount(a_out.skinData);
 						a_out.rootParentToSkin = a_out.skinData->rootParentToSkin;
 					}
 				}
@@ -184,12 +185,13 @@ namespace render::game
 			};
 			std::vector<Bone> bones(a_head.bones);
 			auto* const       skin = a_head.skin;
-			// At 0x60 on SE and AE; VR has none. The header only names it in a build without VR.
-			const auto section = [&] { return &REL::RelocateMember<CRITICAL_SECTION>(skin, 0x60); };
-			const auto lock = [&] { return REL::Module::IsVR() || TryEnterCriticalSection(section()) != FALSE; };
+			const auto        lock = [&] {
+                auto* const section = compat::SkinLock(skin);
+                return !section || TryEnterCriticalSection(section) != FALSE;
+			};
 			const auto unlock = [&] {
-				if (!REL::Module::IsVR()) {
-					LeaveCriticalSection(section());
+				if (auto* const section = compat::SkinLock(skin)) {
+					LeaveCriticalSection(section);
 				}
 			};
 			const auto access = GuardedLocked(lock, unlock, [&] {
@@ -204,7 +206,7 @@ namespace render::game
 						bone.world = *world;
 						bone.found = true;
 					}
-					bone.skinToBone = a_head.skinData->GetBoneDataSkinToBone(i);
+					bone.skinToBone = compat::SkinToBone(a_head.skinData, i);
 					bone.reference = object && !a_referenceBone.empty() && object->name == a_referenceBone;
 				}
 			});
@@ -227,7 +229,7 @@ namespace render::game
 		Access ReadDynamicPositions(const Head& a_head, std::uint32_t a_count, RawShape& a_out)
 		{
 			std::vector<std::array<float, 4>> positions(a_count);
-			auto&                             data = a_head.dynamic->GetDynamicTrishapeRuntimeData();
+			auto&                             data = compat::DynamicData(a_head.dynamic);
 			const std::size_t                 size = positions.size() * sizeof(positions[0]);
 			auto* const                       to = positions.data();
 			bool                              ready = false;
@@ -330,10 +332,10 @@ namespace render::game
 			// Only a hint, so nothing is lost if it can't be read.
 			std::ignore = Guarded([&] {
 				if (auto* const dismember = netimmerse_cast<RE::BSDismemberSkinInstance*>(a_head.skin)) {
-					const auto& data = dismember->GetRuntimeData();
+					const auto& data = compat::DismemberData(dismember);
 					if (data.partitions && data.numPartitions == static_cast<std::int32_t>(a_head.partitionCount)) {
 						for (std::uint32_t i = 0; i < a_head.partitionCount; ++i) {
-							parts[i].visible = data.partitions[i].editorVisible;
+							parts[i].visible = compat::Visible(data.partitions[i]);
 						}
 					}
 				}
@@ -400,7 +402,7 @@ namespace render::game
 			std::uint64_t        descriptor = 0;
 			std::size_t          vertexCount = 0, indexCount = 0;
 			if (!Guarded([&] {
-					const auto& geometry = a_shape->GetGeometryRuntimeData();
+					const auto& geometry = compat::GeometryData(a_shape);
 					const auto* buffer = geometry.rendererData;
 					if (!buffer) {
 						return;
@@ -421,7 +423,7 @@ namespace render::game
 						const std::size_t fits = desc.ByteWidth / a_size;
 						return a_count ? (std::min)(a_count, fits) : fits;
 					};
-					const auto& counts = a_shape->GetTrishapeRuntimeData();
+					const auto& counts = compat::ShapeData(a_shape);
 					vertexCount = limit(buffer->vertexBuffer, counts.vertexCount, VertexStride(descriptor));
 					indexCount = limit(buffer->indexBuffer, counts.triangleCount * std::size_t{ 3 }, sizeof(std::uint16_t));
 				})) {
@@ -685,7 +687,7 @@ namespace render::game
 					geometry = object->AsGeometry() != nullptr;
 					node = object->AsNode();
 					face = netimmerse_cast<RE::BSFaceGenNiNode*>(object) != nullptr;
-					childCount = node ? node->GetChildren().capacity() : 0;
+					childCount = node ? compat::Children(node).capacity() : 0;
 				})) {
 				Skip(name.text, UNREADABLE);
 				return Access::kFault;
@@ -713,7 +715,7 @@ namespace render::game
 
 			std::vector<RE::NiAVObject*> children(childCount);
 			const bool                   read = Guarded([&] {
-                const auto* const first = node->GetChildren().begin();
+                const auto* const first = compat::Children(node).begin();
                 for (std::uint32_t i = 0; i < childCount; ++i) {
                     if (auto* const child = first[i].get()) {
                         child->IncRefCount();
@@ -818,7 +820,7 @@ namespace render::game
 			RE::NiProperty*            alpha = nullptr;
 			std::optional<RawMaterial> material;
 			if (Guarded([&] {
-					const auto& geometry = a_found.shape->GetGeometryRuntimeData();
+					const auto& geometry = compat::GeometryData(a_found.shape.get());
 					shader = geometry.shaderProperty.get();
 					alpha = geometry.alphaProperty.get();
 				})) {

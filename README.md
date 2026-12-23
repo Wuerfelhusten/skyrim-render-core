@@ -188,5 +188,5 @@ reference selected in the console, or the player, to `Data/SKSE/Plugins/RenderCo
 ## Licence
 
 GPL-3.0 ([LICENSE](LICENSE)) with additional permissions in [EXCEPTIONS.md](EXCEPTIONS.md),
-which allow linking with the game and with modding libraries. Parts come from Fitting Room,
-which is published without them. Origins are in [NOTICE.md](NOTICE.md).
+which allow linking with the game and with modding libraries. Origins and
+permissions are in [NOTICE.md](NOTICE.md).

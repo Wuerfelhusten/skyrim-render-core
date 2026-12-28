@@ -26,6 +26,19 @@ namespace
 		Check(Difference(a_rig.Shot(Front({ &full, 1 })), a_rig.Shot(Front({ &plain, 1 }))) == 0, "vertices without a colour draw as white ones");
 	}
 
+	void TestHairTint(const Rig& a_rig)
+	{
+		const auto shot = [&](int a_texture, float a_tint) {
+			render::Material hair;
+			hair.diffuse = scenes::Texture(a_rig.d3d, [&](int, int, int) { return scenes::Byte(a_texture, a_texture, a_texture, 255); });
+			hair.hasTint = true;
+			hair.tint = { a_tint, a_tint, a_tint };
+			const auto ball = Upload(a_rig.d3d, White(Ball(10)), hair);
+			return a_rig.Shot(Front({ &ball, 1 }));
+		};
+		Check(Difference(shot(10, 16.0f), shot(160, 1.0f)) <= 1, "a tint past 1 brings a dark hair texture back up");
+	}
+
 	void TestLight(const Rig& a_rig)
 	{
 		const auto ball = Upload(a_rig.d3d, Ball(10));
@@ -147,6 +160,7 @@ int main()
 {
 	const auto rig = Rig::Software();
 	TestPlain(rig);
+	TestHairTint(rig);
 	TestLight(rig);
 	TestRollOff(rig);
 	TestGrade(rig);

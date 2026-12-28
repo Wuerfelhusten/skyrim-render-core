@@ -72,7 +72,9 @@ namespace
 
 			raw = Lighting(RawMaterial::kHairTint);
 			raw.tint = { 0.2f, NOT_A_NUMBER, 3.0f };
-			Check(read(raw).hasTint && !read(raw).skinTint && read(raw).tint == std::array{ 0.2f, 1.0f, 1.0f }, "hair tint");
+			Check(read(raw).hasTint && !read(raw).skinTint && read(raw).tint == std::array{ 0.2f, 1.0f, 3.0f }, "hair tint, past 1");
+			raw.tint[2] = 500.0f;
+			Check(read(raw).tint[2] == 128.0f, "hair tint, clamped");
 			raw.feature = RawMaterial::kFaceGenRGBTint;
 			Check(read(raw).skinTint && !read(raw).hasTint && read(raw).skinTintColour == std::array{ 0.2f, 1.0f, 1.0f }, "skin tint");
 			Check(!render::DecodeMaterial({}, look), "neither shader");

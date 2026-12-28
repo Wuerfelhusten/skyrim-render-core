@@ -16,11 +16,11 @@ namespace render
 		}
 
 		template <std::size_t N>
-		std::array<float, N> Colour(const std::array<float, N>& a_colour, float a_fallback)
+		std::array<float, N> Colour(const std::array<float, N>& a_colour, float a_fallback, float a_max = 1.0f)
 		{
 			auto result = a_colour;
 			for (auto& channel : result) {
-				channel = Finite(channel, 0.0f, 1.0f, a_fallback);
+				channel = Finite(channel, 0.0f, a_max, a_fallback);
 			}
 			return result;
 		}
@@ -93,10 +93,12 @@ namespace render
 
 		void ReadFeature(const RawMaterial& a_in, bool a_emits, Material& a_out)
 		{
+			// The game's own go up to 2, and a highlight over a dark texture goes far higher.
+			constexpr float HAIR_TINT_LIMIT = 128.0f;
 			switch (a_in.feature) {
 			case RawMaterial::kHairTint:
 				a_out.hasTint = true;
-				a_out.tint = Colour(a_in.tint, 1.0f);
+				a_out.tint = Colour(a_in.tint, 1.0f, HAIR_TINT_LIMIT);
 				break;
 			case RawMaterial::kFaceGenRGBTint:
 				a_out.skinTint = true;

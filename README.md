@@ -169,7 +169,8 @@ the game's immediate context, wrap `Draw()` in a `render::StateGuard`.
   If that changes, they are drawn as ordinary ones.
 - The shadow of the key light is off unless `Light::shadow` asks for it, and needs meshes with bounds.
 - Decals have no depth bias yet, so a shape that lies exactly on another one may flicker.
-- Textures and buffers belong to one device. The game's can't be drawn on a private device.
+- Textures and buffers belong to one device. The game's can't be drawn on a private device, and
+  `Upload()` doesn't check, as a plugin that wraps the device makes the game's own look foreign.
 - A BC7 file needs a width and height that are multiples of 4, and has no mips.
 - Only static libraries, for Windows on x64.
 

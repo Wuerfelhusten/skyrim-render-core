@@ -252,13 +252,11 @@ namespace
 		shape.material.flags = RawMaterial::kPaletteColour;
 		Check(pending(Look::kPortrait), "a palette it uses");
 
-		// Drawn with a texture of another device it would be wrong or crash.
-		const auto other = render::PrivateDevice::Create(true);
-		Require(other.has_value(), "second software device");
 		shape.material = Lighting(0);
 		shape.material.diffuse.view = scenes::Texture(a_device, [](int, int, int) { return scenes::Byte(1, 2, 3); });
 		const auto decoded = render::Decode(shape);
-		Check(decoded && render::Upload(a_device, *decoded) && !render::Upload(other->device.Get(), *decoded), "a texture of another device is refused");
+		const auto mesh = decoded ? render::Upload(a_device, *decoded) : std::nullopt;
+		Check(mesh && mesh->diffuse.Get() == shape.material.diffuse.view.Get(), "uploaded with its texture");
 
 		shape.material = Lighting(RawMaterial::kFaceGenRGBTint);
 		shape.faceBranch = true;

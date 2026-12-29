@@ -438,12 +438,6 @@ namespace render
 		if (!Upload(a_device, a_shape.geometry, mesh)) {
 			return std::nullopt;
 		}
-		// Compared with the new buffer, not with a_device: an overlay may have wrapped that.
-		for (const auto* view : { &mesh.diffuse, &mesh.faceTint, &mesh.detail, &mesh.normalMap, &mesh.glow, &mesh.envMap, &mesh.envMask, &mesh.palette, &mesh.surface }) {
-			if (*view && !detail::OnDevice(mesh.vertexBuffer.Get(), view->Get())) {
-				return std::nullopt;
-			}
-		}
 		return mesh;
 	}
 }

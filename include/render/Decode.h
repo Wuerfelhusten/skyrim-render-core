@@ -48,7 +48,8 @@ namespace render
 	[[nodiscard]] std::expected<Decoded, DecodeError> Decode(const RawShape& a_shape, const DecodeOptions& a_options = {});
 	// The look alone, without what depends on the pose (normalTurn). Empty for an unknown shader.
 	[[nodiscard]] std::optional<Material> DecodeMaterial(const RawMaterial& a_material, Look a_look);
-	// Creates the buffers. Empty if the device refuses or a texture belongs to another one.
+	// Creates the buffers. Empty if the device refuses. Its textures must be on that device, which isn't
+	// checked: where a plugin wraps the game's device, even the game's own can name another.
 	[[nodiscard]] std::optional<Mesh> Upload(ID3D11Device* a_device, const Decoded& a_shape);
 
 	// Bytes per vertex of a BSGraphics::VertexDesc.

@@ -94,6 +94,10 @@ namespace render
 		RawTexture                          envMap;
 		RawTexture                          envMask;
 		RawTexture                          glow;
+		RawTexture                          surface;  // True PBR's, or where skin shines
+		bool                                truePbr = false;
+		float                               roughnessScale = 1.0f;
+		float                               specularLevel = 0.04f;
 
 		// Effect shader
 		std::array<float, 4> effectColour{ 1.0f, 1.0f, 1.0f, 1.0f };

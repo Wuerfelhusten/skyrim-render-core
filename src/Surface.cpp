@@ -1,3 +1,4 @@
+#include "MaskProbe.h"
 #include "SurfaceState.h"
 
 #include <algorithm>
@@ -72,6 +73,11 @@ namespace render
 		desc.Format = detail::ToDXGI(a_format);
 		desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 		step(a_device->CreateTexture2D(&desc, nullptr, &s->picture), "Surface picture");
+		detail::ComPtr<ID3D11Texture2D> masks;
+		desc.Width = detail::MaskProbe::MAX_MASKS;
+		desc.Height = 1;
+		desc.Format = DXGI_FORMAT_R8_UNORM;
+		step(a_device->CreateTexture2D(&desc, nullptr, &masks), "Surface masks");
 		if (step.Failed()) {
 			return std::unexpected(step.error);
 		}
@@ -80,6 +86,9 @@ namespace render
 		step(a_device->CreateDepthStencilView(s->depth.Get(), nullptr, &s->depthDSV), "Surface depth target");
 		step(a_device->CreateRenderTargetView(s->picture.Get(), nullptr, &s->pictureRTV), "Surface picture target");
 		step(a_device->CreateShaderResourceView(s->picture.Get(), nullptr, &s->pictureSRV), "Surface picture view");
+		step(a_device->CreateRenderTargetView(masks.Get(), nullptr, &s->masksRTV), "Surface masks target");
+		step(a_device->CreateShaderResourceView(masks.Get(), nullptr, &s->masksSRV), "Surface masks view");
+		s->shadow.Create(a_device, step);
 		const std::uint32_t    constants[4]{ s->supersample };
 		D3D11_BUFFER_DESC      buffer{ sizeof(constants), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER };
 		D3D11_SUBRESOURCE_DATA data{ constants };

@@ -15,3 +15,8 @@ permissions in [EXCEPTIONS.md](EXCEPTIONS.md).
 - **OpenRaceMenu** by Wuerfelhusten, GPL-3.0-or-later: recording without waiting for the GPU,
   resolving on the GPU, private devices, capture with a time budget, texture output, skinning
   rules and recomputed normals.
+- **PGPatcher** by hakasapl, GPL-3.0, <https://github.com/hakasapl/PGPatcher>: how a complex
+  material's mask is told apart from a plain one.
+- **Community Shaders**, GPL-3.0, <https://github.com/doodlum/skyrim-community-shaders>: the
+  layout of the True PBR material, and what the channels of its textures mean. Finding that
+  material by its class name follows Fitting Room.

@@ -25,8 +25,11 @@ add_library(render_core STATIC
     src/DecodeMaterial.cpp
     src/Device.cpp
     src/Geometry.cpp
+    src/KeyShadow.cpp
+    src/MaskProbe.cpp
     src/Renderer.cpp
     src/StateGuard.cpp
+    src/StudioCube.cpp
     src/Surface.cpp)
 render_core_library(render_core core)
 target_include_directories(render_core PUBLIC

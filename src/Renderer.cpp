@@ -1,4 +1,7 @@
+#include "MaskProbe.h"
 #include "ModelShader.h"
+#include "StudioCube.h"
+#include "SurfaceShading.h"
 #include "SurfaceState.h"
 
 #include <d3dcompiler.h>
@@ -61,7 +64,14 @@ namespace render
 			float               topScale = 0.0f;
 			float               rimScale = 0.0f;
 			std::uint32_t       rollOff = 1;
-			std::uint32_t       padding[3]{};
+			std::uint32_t       surfaceKind = 0;  // 1 True PBR, 2 complex material if the probe agrees, 3 skin
+			float               roughnessScale = 1.0f;
+			float               specularLevel = 0.04f;
+			DirectX::XMFLOAT4X4 shadowViewProj{};
+			float               shadowTexel = 0.0f;
+			float               shadowStrength = 0.0f;
+			std::uint32_t       maskIndex = 0;
+			std::uint32_t       padding = 0;
 		};
 		static_assert(sizeof(Params) % 16 == 0);
 
@@ -102,29 +112,53 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 						s.error = std::format("{} did not compile: {}", a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
 					}
 				};
-				compile(MODEL_SHADER, "ModelVS", "vs_5_0", s.modelVS);
-				compile(MODEL_SHADER, "PlainVS", "vs_5_0", s.plainVS);
-				compile(MODEL_SHADER, "ModelPS", "ps_5_0", s.modelPS);
-				compile(MODEL_SHADER, "BackdropVS", "vs_5_0", s.backdropVS);
-				compile(MODEL_SHADER, "BackdropPS", "ps_5_0", s.backdropPS);
+				const auto model = std::string(MODEL_RESOURCES) + SURFACE_SHADING + detail::KEY_SHADOW_SHADER + MODEL_SHADER;
+				compile(model, "ModelVS", "vs_5_0", s.modelVS);
+				compile(model, "PlainVS", "vs_5_0", s.plainVS);
+				compile(model, "ModelPS", "ps_5_0", s.modelPS);
+				compile(model, "BackdropVS", "vs_5_0", s.backdropVS);
+				compile(model, "BackdropPS", "ps_5_0", s.backdropPS);
 				compile(RESOLVE_SHADER, "ResolveVS", "vs_5_0", s.resolveVS);
 				compile(RESOLVE_SHADER, "ResolvePS", "ps_5_0", s.resolvePS);
 				return s;
 			}();
 			return shaders;
 		}
+
+		// The black cube map of a texel or so that complex materials come with, for the game to put a live one in its place.
+		bool IsPlaceholder(ID3D11ShaderResourceView* a_cube)
+		{
+			ComPtr<ID3D11Resource>  resource;
+			ComPtr<ID3D11Texture2D> texture;
+			a_cube->GetResource(&resource);
+			if (FAILED(resource.As(&texture))) {
+				return false;
+			}
+			D3D11_TEXTURE2D_DESC desc{};
+			texture->GetDesc(&desc);
+			return desc.Width <= 4;
+		}
+
+		// Whether its mask could be a complex material's. An eye's never is.
+		bool MayBeComplex(const Mesh& a_mesh)
+		{
+			return a_mesh.envMap && a_mesh.envMask && a_mesh.envScale > 0.0f && !a_mesh.envMaskInAlpha && !a_mesh.envUntinted && !a_mesh.truePbr && !a_mesh.effect && detail::MaskProbe::HasAlpha(a_mesh.envMask.Get());
+		}
 	}
 
 	struct Renderer::State
 	{
-		ComPtr<ID3D11VertexShader>      vs, plainVs, bgVs, resolveVs;
-		ComPtr<ID3D11PixelShader>       ps, bgPs, resolvePs;
-		ComPtr<ID3D11InputLayout>       layout, plainLayout;
-		ComPtr<ID3D11Buffer>            params;
-		ComPtr<ID3D11RasterizerState>   raster, rasterCullBack;
-		ComPtr<ID3D11BlendState>        opaque, blend, additive;
-		ComPtr<ID3D11DepthStencilState> depthWrite, depthTest, depthOff;
-		ComPtr<ID3D11SamplerState>      sampler;
+		ComPtr<ID3D11VertexShader>       vs, plainVs, bgVs, resolveVs;
+		ComPtr<ID3D11PixelShader>        ps, bgPs, resolvePs;
+		ComPtr<ID3D11InputLayout>        layout, plainLayout;
+		ComPtr<ID3D11Buffer>             params;
+		ComPtr<ID3D11RasterizerState>    raster, rasterCullBack;
+		ComPtr<ID3D11BlendState>         opaque, blend, additive;
+		ComPtr<ID3D11DepthStencilState>  depthWrite, depthTest, depthOff;
+		ComPtr<ID3D11SamplerState>       sampler;
+		ComPtr<ID3D11ShaderResourceView> studio;  // what metal without a cube map of its own reflects
+		detail::KeyShadow                shadow;
+		detail::MaskProbe                probe;
 	};
 
 	Renderer::Renderer(std::unique_ptr<State> a_state) :
@@ -202,6 +236,16 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 		if (step.Failed()) {
 			return std::unexpected(step.error);
 		}
+
+		auto studio = detail::CreateStudioCube(a_device);
+		auto shadow = detail::KeyShadow::Create(a_device);
+		auto probe = detail::MaskProbe::Create(a_device);
+		if (!studio || !shadow || !probe) {
+			return std::unexpected(!studio ? studio.error() : !shadow ? shadow.error() : probe.error());
+		}
+		p.studio = std::move(*studio);
+		p.shadow = std::move(*shadow);
+		p.probe = std::move(*probe);
 		return Renderer(std::move(s));
 	}
 
@@ -232,6 +276,26 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 		base.contrast = Graded(a_scene.grade.contrast, 0.25f, 3.0f);
 		base.rollOff = a_scene.grade.rollOff ? 1u : 0u;
 		base.backdropLift = a_scene.backdropLift;
+
+		// First, as both have targets of their own
+		std::vector<ID3D11ShaderResourceView*> masks;
+		for (const auto& mesh : a_scene.meshes) {
+			if (MayBeComplex(mesh) && masks.size() < detail::MaskProbe::MAX_MASKS && !std::ranges::contains(masks, mesh.envMask.Get())) {
+				masks.push_back(mesh.envMask.Get());
+			}
+		}
+		if (!masks.empty()) {
+			p.probe.Record(a_context, masks, target.masksRTV.Get());
+		}
+		ID3D11ShaderResourceView* shadowMap = nullptr;
+		if (a_scene.light.shadow > 0.0f) {
+			if (const auto placed = p.shadow.Record(a_context, a_scene.meshes, a_scene.light.direction, target.shadow)) {
+				base.shadowViewProj = placed->viewProj;
+				base.shadowTexel = placed->texelSize;
+				base.shadowStrength = std::min(a_scene.light.shadow, 1.0f);
+				shadowMap = target.shadow.depthSRV.Get();
+			}
+		}
 
 		bool       complete = true;
 		const auto upload = [&](const Params& a_params) {
@@ -267,10 +331,12 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 			a_context->Draw(3, 0);
 		}
 		a_context->PSSetShader(p.ps.Get(), nullptr, 0);
-		a_context->PSSetSamplers(0, 1, p.sampler.GetAddressOf());
+		ID3D11SamplerState* const samplers[2] = { p.sampler.Get(), p.shadow.Sampler() };
+		a_context->PSSetSamplers(0, 2, samplers);
 
 		// A split shape's strong strands in the solid pass and its faint edges in the blended one, divided here
 		constexpr float kSplit = 0.5f;
+		constexpr UINT  TEXTURES = 11;
 		const auto      drawMesh = [&](const Mesh& a_mesh, bool a_blendPass) {
             Params params = base;
             params.useTexture = a_mesh.diffuse ? 1u : 0u;
@@ -303,6 +369,16 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
             params.falloffData = { a_mesh.falloffData[0], a_mesh.falloffData[1], a_mesh.falloffData[2], a_mesh.falloffData[3] };
             params.useSkinTint = a_mesh.skinTint && !a_mesh.effect ? 1u : 0u;
             params.skinTint = { a_mesh.skinTintColour[0], a_mesh.skinTintColour[1], a_mesh.skinTintColour[2] };
+            const bool pbr = a_mesh.truePbr && a_mesh.surface;
+            const auto mask = std::ranges::find(masks, a_mesh.envMask.Get());
+            const bool probed = mask != masks.end() && MayBeComplex(a_mesh);
+            params.surfaceKind = a_mesh.effect ? 0u : pbr ? 1u : probed ? 2u : a_mesh.surface && !a_mesh.truePbr ? 3u : 0u;
+            params.maskIndex = probed ? static_cast<std::uint32_t>(mask - masks.begin()) : 0u;
+            params.roughnessScale = a_mesh.roughnessScale;
+            params.specularLevel = a_mesh.specularLevel;
+            if (pbr) {
+                params.useEnv = 0;  // has a reflection of its own
+            }
             for (int r = 0; r < 3; ++r) {
                 params.turn[r] = { a_mesh.normalTurn[r * 3], a_mesh.normalTurn[r * 3 + 1], a_mesh.normalTurn[r * 3 + 2], 0.0f };
             }
@@ -318,9 +394,10 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
             ID3D11Buffer* vb = a_mesh.vertexBuffer.Get();
             a_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
             a_context->IASetIndexBuffer(a_mesh.indexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-            ID3D11ShaderResourceView* srvs[8] = { a_mesh.diffuse.Get(), a_mesh.faceTint.Get(), a_mesh.detail.Get(), a_mesh.normalMap.Get(), a_mesh.glow.Get(),
-                                                  a_mesh.envMap.Get(), a_mesh.envMask.Get(), a_mesh.palette.Get() };
-            a_context->PSSetShaderResources(0, 8, srvs);
+            auto* const               cube = pbr || (a_mesh.envMap && IsPlaceholder(a_mesh.envMap.Get())) ? p.studio.Get() : a_mesh.envMap.Get();
+            ID3D11ShaderResourceView* srvs[TEXTURES] = { a_mesh.diffuse.Get(), a_mesh.faceTint.Get(), a_mesh.detail.Get(), a_mesh.normalMap.Get(), a_mesh.glow.Get(),
+                                                  cube, a_mesh.envMask.Get(), a_mesh.palette.Get(), a_mesh.surface.Get(), shadowMap, target.masksSRV.Get() };
+            a_context->PSSetShaderResources(0, TEXTURES, srvs);
             a_context->DrawIndexed(a_mesh.indexCount, 0, 0);
 		};
 
@@ -358,8 +435,8 @@ float4 ResolvePS(float4 position : SV_Position) : SV_Target
 			drawMesh(*mesh, true);
 		}
 
-		ID3D11ShaderResourceView* none[8]{};
-		a_context->PSSetShaderResources(0, 8, none);
+		ID3D11ShaderResourceView* none[TEXTURES]{};
+		a_context->PSSetShaderResources(0, TEXTURES, none);
 
 		// Down to the finished picture, on the GPU.
 		viewport.Width = static_cast<float>(target.width);

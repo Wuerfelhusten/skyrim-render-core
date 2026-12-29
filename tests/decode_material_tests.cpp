@@ -112,6 +112,14 @@ namespace
 			raw.emissive = { 1.0f, 0.5f, NOT_A_NUMBER };
 			Check(read(raw).glow && read(raw).emissiveStrength == 1.5f && read(raw).emissive == std::array{ 1.0f, 0.5f, 0.0f }, "a glow map at full strength");
 		}
+		auto pbr = Lighting();
+		pbr.surface = view();
+		pbr.roughnessScale = 0.5f;
+		Check(Item(pbr).surface && !Item(pbr).truePbr && Item(pbr).roughnessScale == 1.0f, "a surface without True PBR is skin's shine");
+		pbr.truePbr = true;
+		Check(Item(pbr).truePbr && Portrait(pbr).truePbr && Item(pbr).roughnessScale == 0.5f, "True PBR");
+		pbr.surface = {};
+		Check(!Item(pbr).truePbr, "no True PBR without its texture");
 		auto face = Lighting(RawMaterial::kFaceGen);
 		face.faceTint = view();
 		face.detail = view();

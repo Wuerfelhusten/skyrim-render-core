@@ -51,6 +51,7 @@ namespace render
 		float             fill = 0.30f;
 		float             top = 0.08f;
 		float             rim = 0.12f;
+		float             shadow = 0.0f;  // how much of the key light its shadow takes away, up to 1; needs meshes with bounds
 	};
 
 	// Fits the bounding sphere, so turning the model never changes its size.

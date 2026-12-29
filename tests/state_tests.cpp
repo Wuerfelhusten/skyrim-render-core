@@ -154,8 +154,8 @@ Corner HS(InputPatch<Corner, 3> i, uint n : SV_OutputControlPointID) { return i[
 			ID3D11RenderTargetView* boundTargets[8]{};
 			context->OMGetRenderTargets(8, boundTargets, nullptr);
 			Check(boundTargets[0] == targets[0].Get() && boundTargets[1] == targets[1].Get() && !boundTargets[2], "kept: targets");
-			ID3D11ShaderResourceView* boundViews[8]{};
-			context->PSGetShaderResources(0, 8, boundViews);
+			ID3D11ShaderResourceView* boundViews[11]{};
+			context->PSGetShaderResources(0, 11, boundViews);
 			for (std::size_t i = 0; i < views.size(); ++i) {
 				Check(boundViews[i] == views[i].Get(), "kept: texture " + std::to_string(i));
 			}
@@ -209,7 +209,7 @@ Corner HS(InputPatch<Corner, 3> i, uint n : SV_OutputControlPointID) { return i[
 		std::array<ComPtr<ID3D11RenderTargetView>, 2>        targets;
 		ComPtr<ID3D11DepthStencilView>                       depthView;
 		ComPtr<ID3D11UnorderedAccessView>                    unordered;
-		std::array<render::Ref<ID3D11ShaderResourceView>, 8> views;
+		std::array<render::Ref<ID3D11ShaderResourceView>, 11> views;
 	};
 
 	void TestDrawIgnoresForeignState(const Rig& a_rig, const ForeignState& a_foreign)

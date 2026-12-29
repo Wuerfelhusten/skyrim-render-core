@@ -4,6 +4,7 @@
 
 #include "Compat.h"
 #include "Guard.h"
+#include "TruePbr.h"
 
 #include <d3d11.h>
 
@@ -476,7 +477,7 @@ namespace render::game
 
 		struct Textures
 		{
-			Texture diffuse, normal, faceTint, detail, envMap, envMask, glow, palette;
+			Texture diffuse, normal, faceTint, detail, envMap, envMask, glow, surface, palette;
 		};
 
 		// Without what allocates or has a destructor, which a guarded read must not touch.
@@ -490,6 +491,8 @@ namespace render::game
 			std::uint8_t         alphaThreshold = 0;
 			std::array<float, 2> uvOffset{}, uvScale{};
 			float                materialAlpha = 1.0f, specularPower = 1.0f, specularScale = 1.0f, emissiveScale = 0.0f, envScale = 0.0f, effectScale = 1.0f;
+			bool                 truePbr = false;
+			float                roughnessScale = 1.0f, specularLevel = 0.04f;
 			bool                 emits = false;
 			std::array<float, 3> emissive{}, tint{ 1.0f, 1.0f, 1.0f };
 			std::array<float, 4> effectColour{}, falloff{};
@@ -511,6 +514,17 @@ namespace render::game
 			auto* const set = material->textureSet.get();
 			a_textures.diffuse.Read(material->diffuseTexture.get(), set ? set->GetTexturePath(Slot::kDiffuse) : nullptr);
 			a_textures.normal.Read(material->normalTexture.get(), set ? set->GetTexturePath(Slot::kNormal) : nullptr);
+			if (detail::TruePbr pbr; detail::ReadTruePbr(material, pbr)) {
+				a_out.truePbr = true;
+				a_out.roughnessScale = pbr.roughnessScale;
+				a_out.specularLevel = pbr.specularLevel;
+				a_out.specularPower = a_out.specularScale = 1.0f;  // they hold the two above
+				a_textures.surface.Read(pbr.rmaos);
+				return;
+			}
+			if (a_property->flags.any(ShaderFlag::kModelSpaceNormals)) {
+				a_textures.surface.Read(material->specularBackLightingTexture.get());
+			}
 			const auto environment = [&](auto* a_material) {
 				a_textures.envMap.Read(a_material->envTexture.get());
 				a_textures.envMask.Read(a_material->envMaskTexture.get());
@@ -595,6 +609,7 @@ namespace render::game
 		result.envMap = take(textures.envMap);
 		result.envMask = take(textures.envMask);
 		result.glow = take(textures.glow);
+		result.surface = take(textures.surface);
 		result.palette = take(textures.palette);
 
 		result.kind = kind;
@@ -613,6 +628,9 @@ namespace render::game
 		result.emissiveScale = in.emissiveScale;
 		result.tint = in.tint;
 		result.envScale = in.envScale;
+		result.truePbr = in.truePbr;
+		result.roughnessScale = in.roughnessScale;
+		result.specularLevel = in.specularLevel;
 		result.effectColour = in.effectColour;
 		result.effectScale = in.effectScale;
 		result.falloff = in.falloff;

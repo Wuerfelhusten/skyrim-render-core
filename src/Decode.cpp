@@ -326,7 +326,7 @@ namespace render
 				return (a_in.flags & RawMaterial::kPaletteColour) && Pending(a_in.palette);
 			}
 			const bool face = a_look == Look::kPortrait && a_in.feature == RawMaterial::kFaceGen;
-			return Pending(a_in.normal) || Pending(a_in.envMap) || Pending(a_in.envMask) || (face && (Pending(a_in.faceTint) || Pending(a_in.detail))) ||
+			return Pending(a_in.normal) || Pending(a_in.envMap) || Pending(a_in.envMask) || Pending(a_in.surface) || (face && (Pending(a_in.faceTint) || Pending(a_in.detail))) ||
 			       (a_in.Emits() && Pending(a_in.glow));
 		}
 	}
@@ -439,7 +439,7 @@ namespace render
 			return std::nullopt;
 		}
 		// Compared with the new buffer, not with a_device: an overlay may have wrapped that.
-		for (const auto* view : { &mesh.diffuse, &mesh.faceTint, &mesh.detail, &mesh.normalMap, &mesh.glow, &mesh.envMap, &mesh.envMask, &mesh.palette }) {
+		for (const auto* view : { &mesh.diffuse, &mesh.faceTint, &mesh.detail, &mesh.normalMap, &mesh.glow, &mesh.envMap, &mesh.envMask, &mesh.palette, &mesh.surface }) {
 			if (*view && !detail::OnDevice(mesh.vertexBuffer.Get(), view->Get())) {
 				return std::nullopt;
 			}

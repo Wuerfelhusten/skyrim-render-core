@@ -3,8 +3,8 @@
 namespace render
 {
 	// FUCK's shader. Changed: the light's shares and the highlight roll-off come from the
-	// constants. In two literals, as MSVC limits the length of one.
-	inline constexpr char MODEL_SHADER[] = R"(cbuffer Params : register(b0)
+	// constants, and the surfaces of SurfaceShading.h and the shadow of KeyShadow.h are added.
+	inline constexpr char MODEL_RESOURCES[] = R"(cbuffer Params : register(b0)
 {
     float4x4 ViewProj;
     float3   LightDir;   float Ambient;
@@ -23,7 +23,9 @@ namespace render
     float4   UVTransform;
     float3   SkinTint;   uint UseSkinTint;
     float    KeyScale;   float FillScale; float TopScale; float RimScale;
-    uint     RollOff;    uint3 Padding;
+    uint     RollOff;    uint  SurfaceKind; float RoughnessScale; float SpecularLevel;
+    float4x4 ShadowViewProj;
+    float    ShadowTexel; float ShadowStrength; uint MaskIndex; uint Padding;
 };
 Texture2D    Diffuse   : register(t0);
 Texture2D    FaceTint  : register(t1);
@@ -34,7 +36,10 @@ TextureCube  EnvMap    : register(t5);
 Texture2D    EnvMask   : register(t6);
 Texture2D    Palette   : register(t7);
 SamplerState Samp      : register(s0);
+)";
 
+	// After the resources and what the two others add. In two literals, as MSVC limits the length of one.
+	inline constexpr char MODEL_SHADER[] = R"(
 struct VS_IN    { float3 Position : POSITION; float2 UV : TEXCOORD0; float3 Normal : NORMAL; float4 Colour : COLOR; };
 struct PLAIN_IN { float3 Position : POSITION; float2 UV : TEXCOORD0; float3 Normal : NORMAL; };
 struct VS_OUT { float4 Position : SV_Position; float2 UV : TEXCOORD0; float3 Normal : TEXCOORD1; float3 World : TEXCOORD2; float4 Colour : COLOR; };
@@ -178,6 +183,10 @@ float3 TangentNormal(float3 g, float3 p, float2 uv, float3 m, float strength)
         n         = dot(mn, view) < -0.2 ? n : mn;
         shine     = m.a;
     }
+    // What the surface is made of: metal shows no diffuse of its own
+    float3      base = c.rgb;
+    SurfaceInfo s    = ReadSurface(base, i.UV, shine);
+    c.rgb            = s.Albedo;
     // A studio's key, fill, top, and rim, as Fitting Room's cards have always been lit
     float3 key   = normalize(LightDir);
     float3 fill  = normalize(float3(-key.x * 0.75, key.y * 0.25, key.z * 0.55 + 0.25));
@@ -185,11 +194,15 @@ float3 TangentNormal(float3 g, float3 p, float2 uv, float3 m, float strength)
     float  keyL  = saturate(dot(n, key));
     // Hair takes the light round its strands, as the game's hair shader softens it, so a normal-mapped strand's far half isn't dark
     float  wrap  = UseTint ? saturate(dot(n, key) * 0.5 + 0.5) : saturate(dot(n, key) * 0.65 + 0.35);
+    float  arrives = KeyLit(i.World, g * side, key);
+    keyL *= arrives;
+    wrap *= arrives;
     float  top   = saturate(n.z * 0.5 + 0.5);
-    float  spec  = pow(saturate(dot(n, normalize(key + view))), max(SpecularPower, 8.0)) * SpecularStrength * shine * (0.35 + keyL * 0.65);
+    float  spec  = pow(saturate(dot(n, normalize(key + view))), max(SpecularPower * s.Gloss, 8.0)) * SpecularStrength * s.Shine * (0.35 + keyL * 0.65);
     float  rim   = pow(1.0 - saturate(dot(n, view)), 2.2) * RimScale * saturate(dot(n, rimD) * 0.55 + 0.45);
     float  light = Ambient + wrap * KeyScale + saturate(dot(n, fill)) * FillScale + top * TopScale + rim;
-    float3 lit   = c.rgb * light + spec;
+    float3 lit   = c.rgb * light * s.Occlusion;
+    lit         += s.Kind == 1 ? PbrHighlight(s, n, key, view) * KeyScale * arrives + PbrReflection(s, n, view) : spec.xxx;
     // A cube map reflected where its mask says (1 its red, 2 its alpha, a normal map's gloss), and lit as the surface is, as the
     // game's environment shader does. Tinted mostly by the surface's own colour and a little by its hue, as metal colours what it
     // reflects, so bronze or rusted steel doesn't turn to chrome, and dark metal reflects darkly. The world's +Z up is the cube's +Y
@@ -197,10 +210,11 @@ float3 TangentNormal(float3 g, float3 p, float2 uv, float3 m, float strength)
         float3 r    = reflect(-view, n);
         float4 mask = UseEnvMask ? EnvMask.Sample(Samp, i.UV) : 1.0;
         float  m    = UseEnvMask == 2 ? mask.a : mask.r;
-        float3 hue  = c.rgb / max(max(c.r, max(c.g, c.b)), 0.05);
+        float3 hue  = base / max(max(base.r, max(base.g, base.b)), 0.05);
         // An eye's cornea reflects untinted, softly and faintly, so the iris under it still reads. Metal's raised, as the studio's
         // cube maps are dim and a small card's shine was lost
-        float3 tint = UseEnv == 2 ? 0.45 : lerp(c.rgb, hue, 0.3) * 1.7;
+        float3 tint = UseEnv == 2 ? 0.45 : lerp(base, hue, 0.3) * 1.7;
+        if (s.Kind == 2) tint = ComplexTint(s, tint);
         float3 env  = UseEnv == 2 ? SoftReflection(r) : EnvMap.Sample(Samp, float3(r.x, r.z, r.y)).rgb;
         lit        += env * tint * m * EnvScale * saturate(light);
     }

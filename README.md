@@ -165,6 +165,9 @@ the game's immediate context, wrap `Draw()` in a `render::StateGuard`.
 - Unskinned shapes whose vertices the game keeps on the GPU only are left out and reported.
 - Model space normals are turned by one rotation per mesh. On a posed body, whose limbs turn
   by themselves, their light is only approximately right.
+- True PBR materials are recognised by the layout Community Shaders gave them as of August 2026.
+  If that changes, they are drawn as ordinary ones.
+- The shadow of the key light is off unless `Light::shadow` asks for it, and needs meshes with bounds.
 - Decals have no depth bias yet, so a shape that lies exactly on another one may flicker.
 - Textures and buffers belong to one device. The game's can't be drawn on a private device.
 - A BC7 file needs a width and height that are multiples of 4, and has no mips.

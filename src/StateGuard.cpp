@@ -25,6 +25,10 @@ namespace render
 
 	struct StateGuard::State
 	{
+		// What Draw() binds, from slot 0
+		static constexpr UINT SAMPLERS = 2;
+		static constexpr UINT TEXTURES = 11;
+
 		// Every target, as a caller mid-frame may have the game's several bound at once
 		ID3D11RenderTargetView*    rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
 		ID3D11DepthStencilView*    dsv = nullptr;
@@ -51,8 +55,8 @@ namespace render
 		UINT                       ibOffset = 0;
 		ConstantBuffer             vsCb;
 		ConstantBuffer             psCb;
-		ID3D11SamplerState*        sampler = nullptr;
-		ID3D11ShaderResourceView*  srvs[8]{};
+		ID3D11SamplerState*        samplers[SAMPLERS]{};
+		ID3D11ShaderResourceView*  srvs[TEXTURES]{};
 		ID3D11Predicate*           predicate = nullptr;
 		BOOL                       predicateValue = FALSE;
 
@@ -81,8 +85,8 @@ namespace render
 				ctx->VSGetConstantBuffers(0, 1, &vsCb.buffer);
 				ctx->PSGetConstantBuffers(0, 1, &psCb.buffer);
 			}
-			ctx->PSGetSamplers(0, 1, &sampler);
-			ctx->PSGetShaderResources(0, 8, srvs);
+			ctx->PSGetSamplers(0, SAMPLERS, samplers);
+			ctx->PSGetShaderResources(0, TEXTURES, srvs);
 			ctx->GetPredication(&predicate, &predicateValue);
 			ctx->SetPredication(nullptr, FALSE);
 		}
@@ -113,8 +117,8 @@ namespace render
 			} else {
 				ctx->PSSetConstantBuffers(0, 1, &psCb.buffer);
 			}
-			ctx->PSSetSamplers(0, 1, &sampler);
-			ctx->PSSetShaderResources(0, 8, srvs);
+			ctx->PSSetSamplers(0, SAMPLERS, samplers);
+			ctx->PSSetShaderResources(0, TEXTURES, srvs);
 			ctx->SetPredication(predicate, predicateValue);
 
 			for (auto* r : rtvs) {
@@ -127,7 +131,17 @@ namespace render
 					u->Release();
 				}
 			}
-			IUnknown* held[] = { predicate, dsv, vs, ps, gs, hs, ds, layout, raster, blend, depth, vb, ib, vsCb.buffer, psCb.buffer, sampler, srvs[0], srvs[1], srvs[2], srvs[3], srvs[4], srvs[5], srvs[6], srvs[7] };
+			for (auto* s : samplers) {
+				if (s) {
+					s->Release();
+				}
+			}
+			for (auto* t : srvs) {
+				if (t) {
+					t->Release();
+				}
+			}
+			IUnknown* held[] = { predicate, dsv, vs, ps, gs, hs, ds, layout, raster, blend, depth, vb, ib, vsCb.buffer, psCb.buffer };
 			for (auto* h : held) {
 				if (h) {
 					h->Release();

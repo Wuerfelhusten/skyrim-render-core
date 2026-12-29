@@ -39,11 +39,15 @@ namespace render
 		Ref<ID3D11ShaderResourceView> glow;  // where it glows, lit by its emissive colour
 		std::array<float, 3>          emissive{};
 		float                         emissiveStrength = 0.0f;
-		Ref<ID3D11ShaderResourceView> envMap;                  // a cube map it reflects, as metal does
-		Ref<ID3D11ShaderResourceView> envMask;                 // where it reflects, else everywhere
+		Ref<ID3D11ShaderResourceView> envMap;                  // a cube map it reflects, as metal does; a plain studio if it is only a placeholder
+		Ref<ID3D11ShaderResourceView> envMask;                 // where it reflects, else everywhere; a complex material's is told apart when drawn
 		bool                          envMaskInAlpha = false;  // in its alpha, e.g. a normal map's gloss, rather than its red
 		bool                          envUntinted = false;     // reflects as glass, e.g. an eye's cornea
 		float                         envScale = 0.0f;
+		Ref<ID3D11ShaderResourceView> surface;                 // True PBR's roughness, metal, occlusion and reflectance, else where skin shines
+		bool                          truePbr = false;
+		float                         roughnessScale = 1.0f;   // of True PBR, as is
+		float                         specularLevel = 0.04f;
 		bool                          faceGen = false;  // part of the face, for framing it alone
 		bool                          hasTint = false;  // hair
 		std::array<float, 3>          tint{ 1.0f, 1.0f, 1.0f };

@@ -171,6 +171,13 @@ namespace render
 		out.vertexAlpha = has(RawMaterial::kVertexAlpha);
 		out.twoSided = has(RawMaterial::kTwoSided);
 
+		out.surface = a_in.surface.view;
+		out.truePbr = a_in.truePbr && out.surface;
+		if (out.truePbr) {
+			out.roughnessScale = Finite(a_in.roughnessScale, 0.0f, 4.0f, 1.0f);
+			out.specularLevel = Finite(a_in.specularLevel, 0.0f, 1.0f, 0.04f);
+		}
+
 		out.specularStrength = has(RawMaterial::kSpecular) ? std::clamp(0.04f + Finite(a_in.specularScale, 0.0f, 2.5f, 1.0f) * 0.055f, 0.02f, 0.18f) : 0.045f;
 		out.specularPower = Finite(a_in.specularPower, 10.0f, 96.0f, 42.0f);
 

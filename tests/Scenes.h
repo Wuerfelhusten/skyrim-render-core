@@ -122,6 +122,8 @@ namespace scenes
 		const auto diffuse = Texture(a_device, [](int x, int y, int) { return Byte(80 + x / 2, 220 - y / 2, (x ^ y) & 0xC0, x); });
 		const auto bumps = Texture(a_device, [](int x, int y, int) { return Byte(128 + static_cast<int>(60 * std::sin(x * 0.2)), 128 + static_cast<int>(60 * std::cos(y * 0.2)), 230, 255 - y); });
 		const auto mask = Texture(a_device, [](int x, int y, int) { return Byte(x, y, 128, 255 - x); });
+		// Opaque, as one with colours and an alpha is a complex material's, which FUCK never drew
+		const auto redMask = Texture(a_device, [](int x, int y, int) { return Byte(x, y, 128); });
 		const auto cube = Texture(a_device, [](int x, int y, int f) { return Byte(40 * f, x, y); }, true);
 
 		std::vector<Scene> out;
@@ -143,7 +145,7 @@ namespace scenes
 		add("face", [&](auto& m) { m.faceGen = true, m.faceTint = mask, m.detail = Texture(a_device, [](int x, int, int) { return Byte(64, 60 + x / 32, 64); }); });
 		add("glow", [&](auto& m) { m.glow = mask, m.emissive = { 1.0f, 0.4f, 0.1f }, m.emissiveStrength = 1.5f; });
 		add("environment", [&](auto& m) { m.envMap = cube, m.envScale = 0.8f; });
-		add("environment, red mask", [&](auto& m) { m.envMap = cube, m.envMask = mask, m.envScale = 1.0f; });
+		add("environment, red mask", [&](auto& m) { m.envMap = cube, m.envMask = redMask, m.envScale = 1.0f; });
 		add("eye", [&](auto& m) { m.envMap = cube, m.envMask = mask, m.envMaskInAlpha = m.envUntinted = true, m.envScale = 1.0f; });
 		add("alpha test", [](auto& m) { m.useAlpha = true, m.cutoff = 0.5f; });
 		add("alpha blend", [](auto& m) { m.useAlpha = m.blendAlpha = true, m.alpha = 0.8f; });

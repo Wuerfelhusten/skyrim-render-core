@@ -140,6 +140,50 @@ namespace
 		Check(Covered(a_rig.Shot(Front({ &ball, 1 }))) == 0, "nothing is drawn in front of the near plane");
 	}
 
+	void TestShadow(const Rig& a_rig)
+	{
+		// The small ball is between the large one and the light, and out of the picture's middle.
+		std::vector<render::Mesh> balls{ Upload(a_rig.d3d, White(Ball(8))), Upload(a_rig.d3d, White(Ball(3, { 0, 9, 9 }))) };
+		auto                      scene = Front(balls);
+		scene.light.direction = { 0.0f, 0.7f, 0.7f };
+		const auto open = a_rig.Shot(scene);
+		scene.light.shadow = 1.0f;
+		Check(Difference(open, a_rig.Shot(scene)) > 20, "a shape in front of the light casts a shadow");
+		for (auto& ball : balls) {
+			ball.hasBounds = false;
+		}
+		Check(Difference(open, a_rig.Shot(scene)) == 0, "no shadow without bounds");
+	}
+
+	void TestSurfaces(const Rig& a_rig)
+	{
+		const auto flat = [&](int a_r, int a_g, int a_b, int a_a, bool a_cube = false) { return scenes::Texture(a_rig.d3d, [=](int, int, int) { return scenes::Byte(a_r, a_g, a_b, a_a); }, a_cube); };
+		const auto shot = [&](const render::Material& a_look) {
+			const auto ball = Upload(a_rig.d3d, White(Ball(10)), a_look);
+			return a_rig.Shot(Front({ &ball, 1 }));
+		};
+		render::Material look;
+		look.diffuse = flat(200, 120, 40, 255);
+		look.envMap = flat(120, 120, 120, 255, true);
+		look.envScale = 1.0f;
+		look.envMask = flat(255, 128, 200, 128);
+		const auto complex = shot(look);
+		look.envMask = flat(255, 128, 200, 255);
+		Check(Difference(complex, shot(look)) > 5, "a coloured mask with an alpha is a complex material's");
+		look.envMask = flat(200, 200, 200, 128);
+		const auto grey = shot(look);
+		look.envMask = flat(200, 200, 200, 255);
+		Check(Difference(grey, shot(look)) == 0, "a grey mask is a plain one, whatever its alpha");
+
+		look.envMap = nullptr;
+		look.envMask = nullptr;
+		look.surface = flat(80, 0, 255, 255);
+		look.truePbr = true;
+		const auto plastic = shot(look);
+		look.surface = flat(80, 255, 255, 255);
+		Check(Difference(plastic, shot(look)) > 20, "True PBR tells metal from the rest");
+	}
+
 	void TestLeavesNothingBound(const Rig& a_rig)
 	{
 		render::Material look;
@@ -147,9 +191,9 @@ namespace
 		look.diffuse = look.normalMap = look.glow = scenes::Texture(a_rig.d3d, [](int, int, int) { return scenes::Byte(100, 120, 140); });
 		const auto ball = Upload(a_rig.d3d, Ball(10), look);
 		(void)a_rig.Shot(Front({ &ball, 1 }));
-		ID3D11ShaderResourceView*      views[8]{};
+		ID3D11ShaderResourceView*      views[11]{};
 		ComPtr<ID3D11RenderTargetView> target;
-		a_rig.context->PSGetShaderResources(0, 8, views);
+		a_rig.context->PSGetShaderResources(0, 11, views);
 		a_rig.context->OMGetRenderTargets(1, &target, nullptr);
 		Check(std::ranges::all_of(views, [](const auto* a_view) { return !a_view; }), "no texture stays bound");
 		Check(!target, "no target stays bound");
@@ -168,6 +212,8 @@ int main()
 	TestOrder(rig);
 	TestMips(rig);
 	TestNearPlane(rig);
+	TestShadow(rig);
+	TestSurfaces(rig);
 	TestLeavesNothingBound(rig);
 	return Finish("draw");
 }
